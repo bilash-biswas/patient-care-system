@@ -1,22 +1,40 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  BedDouble,
   Building2,
+  Columns2,
+  Download,
   KeyRound,
   Layers,
+  Monitor,
   Plus,
   RefreshCw,
+  Search,
+  Server,
   Shield,
+  Siren,
+  TrendingUp,
   UserPlus,
   Users,
 } from 'lucide-react';
 import { adminApi, erpV1Api } from '@/core/api';
+import { exportWorkstationTextFile } from '@/core/desktop';
 import { useAppDispatch, useAppSelector } from '@/presentation/store/hooks';
+import {
+  setServerSettingsOpen,
+  setSplitPaneRoute,
+} from '@/presentation/store/slices/desktopSlice';
 import { loadErpContext } from '@/presentation/store/slices/erpSlice';
+import { DesktopWorkstationTab } from '@/presentation/components/admin/DesktopWorkstationTab';
+import {
+  ExecutiveOverviewTab,
+  ExecutiveTelemetry,
+  WardCensusRow,
+} from '@/presentation/components/admin/ExecutiveOverviewTab';
 import {
   ErpModal,
-  ErpPageHeader,
   InlineBanner,
   KpiCard,
   StatusBadge,
@@ -77,15 +95,33 @@ interface AdminUserLite {
   role: string;
 }
 
+const EMPTY_TELEMETRY: ExecutiveTelemetry = {
+  mpiPatients: 0,
+  censusRows: [],
+  erTotalActive: 0,
+  erEsi1: 0,
+  erEsi2: 0,
+  erEsi3: 0,
+  erEsi45: 0,
+  erUntriaged: 0,
+  totalRevenue: 0,
+  totalExpenses: 0,
+  netIncome: 0,
+  trialBalanced: null,
+  pharmacyAlerts: 0,
+  assetAlerts: 0,
+};
+
 export default function AdminRbacWorkspacePage() {
   const dispatch = useAppDispatch();
   const { activeBranchId } = useAppSelector((s) => s.erp);
+  const splitPaneRoute = useAppSelector((s) => s.desktop?.splitPaneRoute ?? null);
   const canManageBranch = useErpPermission('identity.branch.manage');
   const canManageDept = useErpPermission('identity.department.manage');
   const canCreateStaff = useErpPermission('identity.staff.create');
   const canManageRoles = useErpPermission('identity.role.manage');
 
-  const [tab, setTab] = useState<'branches' | 'staff' | 'rbac'>('branches');
+  const [tab, setTab] = useState<'overview' | 'branches' | 'staff' | 'rbac' | 'workstation'>('overview');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [banner, setBanner] = useState<{ tone: 'success' | 'error' | 'warning'; message: string } | null>(null);
@@ -96,6 +132,12 @@ export default function AdminRbacWorkspacePage() {
   const [staff, setStaff] = useState<StaffSummary[]>([]);
   const [roles, setRoles] = useState<RoleSummary[]>([]);
   const [users, setUsers] = useState<AdminUserLite[]>([]);
+  const [telemetry, setTelemetry] = useState<ExecutiveTelemetry>(EMPTY_TELEMETRY);
+
+  // Search & Interactive Filter State
+  const [staffQuery, setStaffQuery] = useState('');
+  const [selectedRoleName, setSelectedRoleName] = useState('');
+  const [permQuery, setPermQuery] = useState('');
 
   // Create Branch Modal
   const [branchModal, setBranchModal] = useState(false);
@@ -142,19 +184,80 @@ export default function AdminRbacWorkspacePage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [bRes, stRes, roleRes, uRes] = await Promise.all([
+      const [
+        bRes,
+        stRes,
+        roleRes,
+        uRes,
+        mpiRes,
+        censusRes,
+        erRes,
+        tbRes,
+        pnlRes,
+        pharmRes,
+        assetRes,
+      ] = await Promise.allSettled([
         erpV1Api.getBranches(),
         erpV1Api.getStaff(),
         erpV1Api.getRoles(),
-        adminApi.getUsers({ pageSize: 100 }).catch(() => ({ data: { data: { items: [] } } })),
+        adminApi.getUsers({ pageSize: 100 }),
+        erpV1Api.searchPatientsMpi({ pageSize: 1 }),
+        erpV1Api.getIpdCensus(),
+        erpV1Api.getErTrackingBoard(),
+        erpV1Api.getTrialBalance(),
+        erpV1Api.getIncomeStatement(),
+        erpV1Api.getPharmacyAlerts(30),
+        erpV1Api.getAssetComplianceAlerts(14),
       ]);
-      const loadedBranches = (bRes.data?.data ?? []) as BranchSummary[];
-      setBranches(loadedBranches);
-      setStaff((stRes.data?.data ?? []) as StaffSummary[]);
-      setRoles((roleRes.data?.data ?? []) as RoleSummary[]);
 
-      const rawUsers = uRes.data?.data?.items ?? uRes.data?.data ?? [];
+      const loadedBranches =
+        bRes.status === 'fulfilled' ? ((bRes.value.data?.data ?? []) as BranchSummary[]) : [];
+      const loadedRoles =
+        roleRes.status === 'fulfilled' ? ((roleRes.value.data?.data ?? []) as RoleSummary[]) : [];
+      setBranches(loadedBranches);
+      setStaff(stRes.status === 'fulfilled' ? ((stRes.value.data?.data ?? []) as StaffSummary[]) : []);
+      setRoles(loadedRoles);
+      if (!selectedRoleName && loadedRoles.length > 0) {
+        setSelectedRoleName(loadedRoles[0].name);
+      }
+
+      const rawUsers =
+        uRes.status === 'fulfilled' ? (uRes.value.data?.data?.items ?? uRes.value.data?.data ?? []) : [];
       setUsers(Array.isArray(rawUsers) ? (rawUsers as AdminUserLite[]) : []);
+
+      // Executive Telemetry
+      const erData = erRes.status === 'fulfilled' ? erRes.value.data?.data : null;
+      const erTotalActive = Array.isArray(erData)
+        ? erData.length
+        : Number(erData?.totalActive ?? (Array.isArray(erData?.visits) ? erData.visits.length : 0));
+
+      const censusRows = (
+        censusRes.status === 'fulfilled' ? (censusRes.value.data?.data ?? []) : []
+      ) as WardCensusRow[];
+
+      const pnl = pnlRes.status === 'fulfilled' ? pnlRes.value.data?.data : null;
+      const pharm = pharmRes.status === 'fulfilled' ? pharmRes.value.data?.data : null;
+      const asset = assetRes.status === 'fulfilled' ? assetRes.value.data?.data : null;
+
+      setTelemetry({
+        mpiPatients: mpiRes.status === 'fulfilled' ? Number(mpiRes.value.data?.data?.totalCount ?? 0) : 0,
+        censusRows,
+        erTotalActive,
+        erEsi1: Number(erData?.esi1Count ?? 0),
+        erEsi2: Number(erData?.esi2Count ?? 0),
+        erEsi3: Number(erData?.esi3Count ?? 0),
+        erEsi45: Number(erData?.esi4And5Count ?? 0),
+        erUntriaged: Number(erData?.untriagedCount ?? 0),
+        totalRevenue: Number(pnl?.totalRevenue ?? 0),
+        totalExpenses: Number(pnl?.totalExpenses ?? 0),
+        netIncome: Number(pnl?.netIncome ?? 0),
+        trialBalanced: tbRes.status === 'fulfilled' ? Boolean(tbRes.value.data?.data?.isBalanced) : null,
+        pharmacyAlerts:
+          Number(pharm?.lowStockCount ?? 0) +
+          Number(pharm?.nearExpiryCount ?? 0) +
+          Number(pharm?.expiredCount ?? 0),
+        assetAlerts: Array.isArray(asset?.alerts) ? asset.alerts.length : 0,
+      });
 
       const targetBranch = selectedBranchId || activeBranchId || loadedBranches[0]?.id || '';
       if (targetBranch) {
@@ -162,11 +265,11 @@ export default function AdminRbacWorkspacePage() {
         await loadDepartments(targetBranch);
       }
     } catch (err) {
-      setBanner({ tone: 'error', message: extractApiError(err, 'Failed to load Branch & RBAC Admin data.') });
+      setBanner({ tone: 'error', message: extractApiError(err, 'Failed to load Executive Admin data.') });
     } finally {
       setLoading(false);
     }
-  }, [activeBranchId, selectedBranchId, loadDepartments]);
+  }, [activeBranchId, loadDepartments, selectedBranchId, selectedRoleName]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -271,23 +374,134 @@ export default function AdminRbacWorkspacePage() {
     }
   };
 
+  const handleExportRbacJson = async () => {
+    const res = await exportWorkstationTextFile({
+      defaultName: 'patientcare-rbac-matrix.json',
+      extension: 'json',
+      content: JSON.stringify({ exportedAt: new Date().toISOString(), branches, roles }, null, 2),
+    });
+    if (res.saved) {
+      setBanner({
+        tone: 'success',
+        message: res.filePath ? `RBAC matrix exported to ${res.filePath}` : 'RBAC matrix JSON exported.',
+      });
+    }
+  };
+
+  const handleExportStaffCsv = async () => {
+    const header = 'EmployeeCode,Designation,Specialization,MedicalLicense,ConsultFee,FollowUpFee,OpdAvailable';
+    const rows = staff.map(
+      (s) =>
+        `"${s.employeeCode}","${s.designation}","${s.specialization || ''}","${s.medicalLicenseNo || ''}",${s.consultationFee},${s.followUpFee},${s.isAvailableForOpd}`
+    );
+    const res = await exportWorkstationTextFile({
+      defaultName: 'patientcare-staff-directory.csv',
+      extension: 'csv',
+      content: [header, ...rows].join('\n'),
+    });
+    if (res.saved) {
+      setBanner({
+        tone: 'success',
+        message: res.filePath ? `Staff directory saved to ${res.filePath}` : 'Staff directory CSV exported.',
+      });
+    }
+  };
+
+  const filteredStaff = useMemo(() => {
+    const q = staffQuery.trim().toLowerCase();
+    if (!q) return staff;
+    return staff.filter((s) =>
+      `${s.employeeCode} ${s.designation} ${s.specialization || ''} ${s.medicalLicenseNo || ''}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [staff, staffQuery]);
+
+  const activeRole = useMemo(
+    () => roles.find((r) => r.name === selectedRoleName) ?? roles[0] ?? null,
+    [roles, selectedRoleName]
+  );
+
+  const groupedRolePermissions = useMemo(() => {
+    if (!activeRole) return {} as Record<string, string[]>;
+    const q = permQuery.trim().toLowerCase();
+    const groups: Record<string, string[]> = {};
+    for (const perm of activeRole.permissions) {
+      if (q && !perm.toLowerCase().includes(q)) continue;
+      const domain = perm.includes('.') ? perm.split('.')[0].toUpperCase() : 'SYSTEM';
+      if (!groups[domain]) groups[domain] = [];
+      groups[domain].push(perm);
+    }
+    return groups;
+  }, [activeRole, permQuery]);
+
+  const totalBeds = telemetry.censusRows.reduce((s, r) => s + (r.totalBeds || 0), 0);
+  const occupiedBeds = telemetry.censusRows.reduce((s, r) => s + (r.occupiedBeds || 0), 0);
+  const occPct = totalBeds > 0 ? `${Math.round((occupiedBeds / totalBeds) * 100)}%` : '0%';
+  const activeBranch = branches.find((b) => b.id === (activeBranchId || selectedBranchId));
+
   const userDisplay = (u: AdminUserLite) =>
     `${u.fullName || `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email} (${u.email})`;
 
   return (
     <div className="space-y-6">
-      <ErpPageHeader
-        title="Branch, Staff & RBAC Admin"
-        subtitle="Multi-branch hospital hierarchy, cost-center departments, credentialed staff directory, and 12-role permission governance"
-        actions={
-          <>
+      {/* Executive Glassmorphic Wide Hero Banner */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-teal-950 to-slate-950 text-white p-6 lg:p-7 border border-teal-800/40 shadow-xl">
+        <div className="relative z-10 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-5">
+          <div>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-teal-500/20 text-teal-300 border border-teal-400/30">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Executive Admin Control Plane
+              </span>
+              {activeBranch && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-white/10 text-slate-200 border border-white/15">
+                  <Building2 className="w-3.5 h-3.5 text-teal-300" />
+                  {activeBranch.code} — {activeBranch.name}
+                </span>
+              )}
+            </div>
+            <h2 className="text-2xl lg:text-3xl font-black tracking-tight mt-2">
+              Enterprise Hospital Operations &amp; Governance
+            </h2>
+            <p className="text-xs lg:text-sm text-slate-300 mt-1 max-w-3xl">
+              Wide-screen multi-branch executive telemetry, cost-center departments, credentialed clinical staff,
+              12-role RBAC permission governance, and Electron workstation fleet controls.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
               onClick={() => void loadData()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 border border-secondary-200 dark:border-slate-700 text-secondary-700 dark:text-slate-200 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => dispatch(setSplitPaneRoute(splitPaneRoute ? null : '/erp/emergency'))}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 cursor-pointer"
+            >
+              <Columns2 className="w-3.5 h-3.5 text-teal-300" />
+              {splitPaneRoute ? 'Close Split' : 'Split ER Monitor'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportRbacJson()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-teal-300" />
+              Export RBAC
+            </button>
+            <button
+              type="button"
+              onClick={() => dispatch(setServerSettingsOpen(true))}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 cursor-pointer"
+            >
+              <Server className="w-3.5 h-3.5 text-teal-300" />
+              Workstation
             </button>
             {canCreateStaff && (
               <button
@@ -297,49 +511,73 @@ export default function AdminRbacWorkspacePage() {
                   setStUserId(users[0]?.id || '');
                   setStaffModal(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-secondary-900 dark:bg-slate-800 text-white cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 cursor-pointer"
               >
                 <UserPlus className="w-3.5 h-3.5" />
-                Add Staff Profile
+                Add Staff
               </button>
             )}
             {canManageBranch && (
               <button
                 type="button"
                 onClick={() => setBranchModal(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-primary-600 hover:bg-primary-700 text-white shadow-sm cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black bg-teal-500 hover:bg-teal-400 text-slate-950 shadow-lg shadow-teal-500/20 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 New Branch
               </button>
             )}
-          </>
-        }
-      />
+          </div>
+        </div>
+      </div>
 
       {banner && <InlineBanner tone={banner.tone} message={banner.message} onDismiss={() => setBanner(null)} />}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Hospital Branches" value={branches.length} icon={Building2} tone="teal" />
-        <KpiCard label="Branch Departments" value={departments.length} icon={Layers} tone="blue" />
-        <KpiCard label="Credentialed Staff" value={staff.length} icon={Users} tone="purple" />
-        <KpiCard label="RBAC System Roles" value={roles.length} sublabel="Granular permission matrix" icon={Shield} tone="emerald" />
+      {/* 6-Column Ultra-Wide Executive KPI Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-4">
+        <KpiCard label="Hospital Branches" value={branches.length} sublabel={`${departments.length} branch depts`} icon={Building2} tone="teal" />
+        <KpiCard label="Global MPI Index" value={telemetry.mpiPatients} sublabel="Enterprise MRN patients" icon={Users} tone="blue" />
+        <KpiCard label="IPD Occupancy" value={occPct} sublabel={`${occupiedBeds} / ${totalBeds} beds`} icon={BedDouble} tone="purple" />
+        <KpiCard label="Emergency Active" value={telemetry.erTotalActive} sublabel={`ESI-1: ${telemetry.erEsi1}`} icon={Siren} tone={telemetry.erTotalActive > 0 ? 'red' : 'emerald'} />
+        <KpiCard
+          label="GL Net Income"
+          value={`$${telemetry.netIncome.toLocaleString(undefined, { maximumFractionDigits: 0 })}`}
+          sublabel={telemetry.trialBalanced === false ? 'Unbalanced' : 'Trial Balance OK'}
+          icon={TrendingUp}
+          tone="emerald"
+        />
+        <KpiCard
+          label="Staff & RBAC"
+          value={`${staff.length} / ${roles.length}`}
+          sublabel="Profiles / System roles"
+          icon={Shield}
+          tone="amber"
+        />
       </div>
 
       <TabBar
         active={tab}
         onChange={setTab}
         tabs={[
+          { id: 'overview', label: 'Executive Overview' },
           { id: 'branches', label: `Branches (${branches.length}) & Departments` },
-          { id: 'staff', label: `Staff Profiles (${staff.length})` },
+          { id: 'staff', label: `Staff Directory (${staff.length})` },
           { id: 'rbac', label: `12-Role RBAC Matrix (${roles.length})` },
+          { id: 'workstation', label: 'Desktop Workstation & Monitors' },
         ]}
       />
 
+      {tab === 'overview' && <ExecutiveOverviewTab branches={branches} telemetry={telemetry} />}
+
+      {tab === 'workstation' && <DesktopWorkstationTab />}
+
       {tab === 'branches' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="glass-card rounded-2xl p-5">
-            <h3 className="text-sm font-black text-secondary-900 dark:text-white mb-4">Hospital Branches</h3>
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+          <div className="xl:col-span-5 glass-card rounded-2xl p-5">
+            <h3 className="text-sm font-black text-secondary-900 dark:text-white mb-4 flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-primary-600" />
+              Hospital Campuses ({branches.length})
+            </h3>
             <div className="space-y-2.5">
               {branches.map((b) => {
                 const selected = b.id === selectedBranchId;
@@ -350,7 +588,7 @@ export default function AdminRbacWorkspacePage() {
                     onClick={() => handleSelectBranch(b.id)}
                     className={`w-full text-left p-4 rounded-xl border transition-all cursor-pointer ${
                       selected
-                        ? 'border-primary-500 bg-primary-50/50 dark:bg-primary-950/30'
+                        ? 'border-primary-500 bg-primary-50/50 dark:bg-primary-950/30 shadow-xs'
                         : 'border-secondary-200/70 dark:border-slate-800 hover:bg-secondary-50 dark:hover:bg-slate-900/50'
                     }`}
                   >
@@ -370,10 +608,13 @@ export default function AdminRbacWorkspacePage() {
             </div>
           </div>
 
-          <div className="glass-card rounded-2xl p-5">
+          <div className="xl:col-span-7 glass-card rounded-2xl p-5">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h3 className="text-sm font-black text-secondary-900 dark:text-white">Branch Departments</h3>
+                <h3 className="text-sm font-black text-secondary-900 dark:text-white flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-primary-600" />
+                  Cost-Center Departments ({departments.length})
+                </h3>
                 <p className="text-xs text-secondary-500">
                   {branches.find((b) => b.id === selectedBranchId)?.name || 'Select a branch'}
                 </p>
@@ -382,74 +623,100 @@ export default function AdminRbacWorkspacePage() {
                 <button
                   type="button"
                   onClick={() => setDeptModal(true)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold bg-primary-600 text-white cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold bg-primary-600 hover:bg-primary-700 text-white cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" /> Add Department
                 </button>
               )}
             </div>
-            <div className="space-y-2">
-              {departments.length === 0 ? (
-                <p className="text-xs text-secondary-400 py-6 text-center">No departments configured for this branch.</p>
-              ) : (
-                departments.map((d) => (
-                  <div key={d.id} className="p-3.5 rounded-xl border border-secondary-200/70 dark:border-slate-800 flex items-center justify-between">
-                    <div>
-                      <p className="text-xs font-black text-secondary-900 dark:text-white">
+            {departments.length === 0 ? (
+              <p className="text-xs text-secondary-400 py-8 text-center">No departments configured for this branch.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {departments.map((d) => (
+                  <div
+                    key={d.id}
+                    className="p-4 rounded-xl border border-secondary-200/70 dark:border-slate-800 flex items-center justify-between gap-2 bg-secondary-50/40 dark:bg-slate-900/40"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-secondary-900 dark:text-white truncate">
                         <span className="font-mono text-primary-600 mr-2">{d.code}</span>
                         {d.name}
                       </p>
-                      <p className="text-[11px] text-secondary-500">
-                        Cost Center: {d.costCenterCode || 'Unassigned'}
+                      <p className="text-[11px] text-secondary-500 mt-0.5">
+                        GL Cost Center: <span className="font-mono">{d.costCenterCode || 'Unassigned'}</span>
                       </p>
                     </div>
                     <StatusBadge status={d.type} />
                   </div>
-                ))
-              )}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
 
       {tab === 'staff' && (
-        <div className="glass-card rounded-2xl p-5 overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-secondary-200/70 dark:border-slate-800 text-left text-[11px] uppercase text-secondary-500">
-                <th className="py-2">Emp Code</th>
-                <th className="py-2">Designation</th>
-                <th className="py-2">Specialization</th>
-                <th className="py-2">Medical License</th>
-                <th className="py-2 text-right">Consult / Follow-up</th>
-                <th className="py-2">OPD Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-secondary-100 dark:divide-slate-800/60">
-              {staff.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-8 text-center text-secondary-400">
-                    No staff profiles registered yet.
-                  </td>
+        <div className="glass-card rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[240px] max-w-md">
+              <Search className="w-4 h-4 text-secondary-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={staffQuery}
+                onChange={(e) => setStaffQuery(e.target.value)}
+                placeholder="Filter staff by employee code, designation, specialty, or license..."
+                className="input-field w-full !pl-9 py-2 text-xs"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleExportStaffCsv()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-secondary-100 dark:bg-slate-800 hover:bg-primary-100 text-secondary-800 dark:text-slate-200 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export CSV
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-secondary-200/70 dark:border-slate-800 text-left text-[11px] uppercase text-secondary-500">
+                  <th className="py-2.5">Emp Code</th>
+                  <th className="py-2.5">Designation</th>
+                  <th className="py-2.5">Specialization</th>
+                  <th className="py-2.5">Medical License</th>
+                  <th className="py-2.5 text-right">Consult / Follow-up</th>
+                  <th className="py-2.5 text-right">OPD Status</th>
                 </tr>
-              ) : (
-                staff.map((s) => (
-                  <tr key={s.id}>
-                    <td className="py-2.5 font-mono font-black text-primary-600 dark:text-primary-400">{s.employeeCode}</td>
-                    <td className="py-2.5 font-bold text-secondary-900 dark:text-white">{s.designation}</td>
-                    <td className="py-2.5 text-secondary-600 dark:text-slate-300">{s.specialization || '—'}</td>
-                    <td className="py-2.5 font-mono text-secondary-500">{s.medicalLicenseNo || '—'}</td>
-                    <td className="py-2.5 text-right font-mono">
-                      ${s.consultationFee.toFixed(0)} / ${s.followUpFee.toFixed(0)}
-                    </td>
-                    <td className="py-2.5">
-                      <StatusBadge status={s.isAvailableForOpd ? 'ACTIVE' : 'DRAFT'} />
+              </thead>
+              <tbody className="divide-y divide-secondary-100 dark:divide-slate-800/60">
+                {filteredStaff.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-secondary-400">
+                      No matching staff profiles found.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  filteredStaff.map((s) => (
+                    <tr key={s.id} className="hover:bg-secondary-50/50 dark:hover:bg-slate-900/40">
+                      <td className="py-3 font-mono font-black text-primary-600 dark:text-primary-400">{s.employeeCode}</td>
+                      <td className="py-3 font-bold text-secondary-900 dark:text-white">{s.designation}</td>
+                      <td className="py-3 text-secondary-600 dark:text-slate-300">{s.specialization || '—'}</td>
+                      <td className="py-3 font-mono text-secondary-500">{s.medicalLicenseNo || '—'}</td>
+                      <td className="py-3 text-right font-mono font-bold">
+                        ${s.consultationFee.toFixed(0)} / ${s.followUpFee.toFixed(0)}
+                      </td>
+                      <td className="py-3 text-right">
+                        <StatusBadge status={s.isAvailableForOpd ? 'ACTIVE' : 'DRAFT'} />
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -460,7 +727,9 @@ export default function AdminRbacWorkspacePage() {
             <div className="glass-card rounded-2xl p-5">
               <div className="flex items-center gap-2 mb-3">
                 <KeyRound className="w-4 h-4 text-primary-600" />
-                <h3 className="text-sm font-black text-secondary-900 dark:text-white">Assign Branch-Scoped Role to User</h3>
+                <h3 className="text-sm font-black text-secondary-900 dark:text-white">
+                  Assign Branch-Scoped Role to User
+                </h3>
               </div>
               <form onSubmit={handleAssignRole} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
                 <div>
@@ -503,29 +772,87 @@ export default function AdminRbacWorkspacePage() {
             </div>
           )}
 
-          {/* 12 System Roles Matrix */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {roles.map((role) => (
-              <div key={role.id} className="glass-card rounded-2xl p-5">
-                <div className="flex items-center justify-between mb-1.5">
-                  <h4 className="text-sm font-black text-secondary-900 dark:text-white">{role.name}</h4>
-                  <span className="text-[11px] font-bold text-primary-600 dark:text-primary-400">
-                    {role.permissions.length} permissions
-                  </span>
-                </div>
-                <p className="text-xs text-secondary-500 mb-3">{role.description}</p>
-                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">
-                  {role.permissions.map((perm) => (
-                    <span
-                      key={perm}
-                      className="px-2 py-0.5 rounded-md bg-secondary-100 dark:bg-slate-800 text-[10px] font-mono font-bold text-secondary-700 dark:text-slate-300"
-                    >
-                      {perm}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ))}
+          {/* Wide Interactive 12-Role Split Explorer */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+            <div className="xl:col-span-4 glass-card rounded-2xl p-4 space-y-2">
+              <h4 className="text-xs font-black uppercase tracking-wider text-secondary-500 px-2 pb-1">
+                System Roles ({roles.length})
+              </h4>
+              {roles.map((role) => {
+                const selected = activeRole?.id === role.id;
+                return (
+                  <button
+                    key={role.id}
+                    type="button"
+                    onClick={() => setSelectedRoleName(role.name)}
+                    className={`w-full text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
+                      selected
+                        ? 'border-primary-500 bg-primary-50/70 dark:bg-primary-950/40'
+                        : 'border-secondary-200/60 dark:border-slate-800 hover:bg-secondary-50 dark:hover:bg-slate-900/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-black text-secondary-900 dark:text-white">{role.name}</span>
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-primary-100 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300">
+                        {role.permissions.length} perms
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-secondary-500 mt-1 line-clamp-1">{role.description}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="xl:col-span-8 glass-card rounded-2xl p-5">
+              {activeRole ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div>
+                      <h4 className="text-base font-black text-secondary-900 dark:text-white flex items-center gap-2">
+                        <Monitor className="w-4 h-4 text-primary-600" />
+                        {activeRole.name} Permission Matrix
+                      </h4>
+                      <p className="text-xs text-secondary-500">{activeRole.description}</p>
+                    </div>
+                    <div className="relative w-64">
+                      <Search className="w-3.5 h-3.5 text-secondary-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={permQuery}
+                        onChange={(e) => setPermQuery(e.target.value)}
+                        placeholder="Filter permissions..."
+                        className="input-field w-full !pl-8 py-1.5 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {Object.entries(groupedRolePermissions).map(([domain, perms]) => (
+                      <div
+                        key={domain}
+                        className="p-4 rounded-xl border border-secondary-200/70 dark:border-slate-800 bg-secondary-50/40 dark:bg-slate-900/40"
+                      >
+                        <p className="text-[10px] font-black uppercase tracking-widest text-primary-600 dark:text-primary-400 mb-2">
+                          {domain} ({perms.length})
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {perms.map((perm) => (
+                            <span
+                              key={perm}
+                              className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-secondary-200/70 dark:border-slate-700 text-[10px] font-mono font-bold text-secondary-700 dark:text-slate-300"
+                            >
+                              {perm}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-secondary-400 py-8 text-center">No RBAC roles loaded.</p>
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -14,6 +14,7 @@ import desktopReducer, {
 import { authApi, erpV1Api } from '@/core/api';
 import type { PatientCareDesktopApi } from '@/core/desktop';
 import { DesktopTitleBar } from '@/presentation/components/desktop/DesktopTitleBar';
+import { DesktopTabStrip } from '@/presentation/components/desktop/DesktopTabStrip';
 import { ServerSettingsModal } from '@/presentation/components/desktop/ServerSettingsModal';
 import { CommandPalette } from '@/presentation/components/desktop/CommandPalette';
 import { WorkstationLockOverlay } from '@/presentation/components/desktop/WorkstationLockOverlay';
@@ -21,6 +22,7 @@ import { WorkstationLockOverlay } from '@/presentation/components/desktop/Workst
 const pushMock = vi.fn();
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
+  usePathname: () => '/erp/admin',
 }));
 
 function installMockDesktopBridge(overrides?: Partial<PatientCareDesktopApi>): PatientCareDesktopApi {
@@ -34,6 +36,15 @@ function installMockDesktopBridge(overrides?: Partial<PatientCareDesktopApi>): P
       close: vi.fn().mockResolvedValue(undefined),
       isMaximized: vi.fn().mockResolvedValue(false),
       onMaximizedChange: vi.fn().mockReturnValue(() => {}),
+      getZoom: vi.fn().mockResolvedValue(100),
+      setZoom: vi.fn().mockImplementation(async (p: number) => p),
+      openModuleWindow: vi.fn().mockResolvedValue({
+        id: 'pop-1',
+        title: 'Emergency — PatientCare ERP',
+        route: '/erp/emergency',
+      }),
+      listPopouts: vi.fn().mockResolvedValue([]),
+      closeAllPopouts: vi.fn().mockResolvedValue(0),
     },
     config: {
       get: vi.fn().mockResolvedValue({
@@ -69,6 +80,27 @@ function installMockDesktopBridge(overrides?: Partial<PatientCareDesktopApi>): P
       ]),
       printCurrentPage: vi.fn().mockResolvedValue(true),
       savePdf: vi.fn().mockResolvedValue({ saved: true, filePath: 'C:\\temp\\doc.pdf' }),
+    },
+    files: {
+      saveTextFile: vi.fn().mockResolvedValue({ saved: true, filePath: 'C:\\temp\\export.json' }),
+    },
+    system: {
+      getInfo: vi.fn().mockResolvedValue({
+        hostname: 'HOSP-ADMIN-WS01',
+        platform: 'win32',
+        osRelease: '10.0',
+        arch: 'x64',
+        cpuModel: 'Intel Core i7',
+        cpuCores: 8,
+        totalMemoryGb: 32,
+        freeMemoryGb: 18.4,
+        uptimeMinutes: 120,
+        electronVersion: '35.7.5',
+        chromeVersion: '134.0',
+        nodeVersion: '22.14.0',
+        openPopoutCount: 0,
+        rendererOrigin: 'http://127.0.0.1:45123',
+      }),
     },
     notifications: {
       show: vi.fn().mockResolvedValue(true),
@@ -130,6 +162,16 @@ function makeDesktopStore(options?: {
         isServerSettingsOpen: options?.settingsOpen ?? false,
         isWorkstationLocked: options?.locked ?? false,
         isHydrated: true,
+        sidebarCollapsed: false,
+        wideMode: true,
+        zoomPercent: 100,
+        serverStatus: 'online' as const,
+        serverLatencyMs: 12,
+        openTabs: [
+          { href: '/', label: 'Dashboard', pinned: true },
+          { href: '/erp/admin', label: 'Executive Admin', pinned: false },
+        ],
+        splitPaneRoute: null,
       },
     },
   });
@@ -141,7 +183,7 @@ afterEach(() => {
 });
 
 describe('Desktop Workstation React Components', () => {
-  it('renders DesktopTitleBar only in desktop mode and triggers native window/print controls', async () => {
+  it('renders DesktopTitleBar with live latency, zoom, split-view, pop-out and window controls', async () => {
     const user = userEvent.setup();
     const bridge = installMockDesktopBridge();
     const store = makeDesktopStore({ isDesktop: true });
@@ -154,15 +196,42 @@ describe('Desktop Workstation React Components', () => {
 
     expect(screen.getByTestId('desktop-titlebar')).toBeInTheDocument();
     expect(screen.getByText('HIPAA Vault')).toBeInTheDocument();
+    expect(screen.getByText('12ms')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+    await waitFor(() => expect(bridge.window.setZoom).toHaveBeenCalledWith(110));
+
+    await user.click(screen.getByRole('button', { name: 'Pop out current module' }));
+    expect(bridge.window.openModuleWindow).toHaveBeenCalledWith('/erp/admin');
+
+    await user.click(screen.getByRole('button', { name: 'Toggle split view' }));
+    expect(store.getState().desktop.splitPaneRoute).toBe('/erp/emergency');
 
     await user.click(screen.getByRole('button', { name: 'Minimize window' }));
     expect(bridge.window.minimize).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: 'Print current view' }));
-    expect(bridge.printing.printCurrentPage).toHaveBeenCalledTimes(1);
-
     await user.click(screen.getByRole('button', { name: 'Lock workstation' }));
     expect(store.getState().desktop.isWorkstationLocked).toBe(true);
+  });
+
+  it('supports multi-tab workspace pin, popout, split toggle, and close in DesktopTabStrip', async () => {
+    const user = userEvent.setup();
+    const bridge = installMockDesktopBridge();
+    const store = makeDesktopStore({ isDesktop: true });
+
+    render(
+      <Provider store={store}>
+        <DesktopTabStrip />
+      </Provider>
+    );
+
+    expect(screen.getByText('Executive Admin')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Pop out Executive Admin' }));
+    expect(bridge.window.openModuleWindow).toHaveBeenCalledWith('/erp/admin', 'Executive Admin');
+
+    await user.click(screen.getByRole('button', { name: 'Close Executive Admin' }));
+    expect(store.getState().desktop.openTabs).toHaveLength(1);
   });
 
   it('probes hospital server health and saves updated workstation config in ServerSettingsModal', async () => {

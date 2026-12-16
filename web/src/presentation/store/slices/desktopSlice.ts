@@ -7,6 +7,12 @@ import {
   WorkstationConfig,
 } from '@/core/desktop';
 
+export interface WorkspaceTab {
+  href: string;
+  label: string;
+  pinned?: boolean;
+}
+
 export interface DesktopState {
   isDesktop: boolean;
   platform: string;
@@ -21,7 +27,20 @@ export interface DesktopState {
   isServerSettingsOpen: boolean;
   isWorkstationLocked: boolean;
   isHydrated: boolean;
+  // Wide Admin & Multi-Tab / Split-Pane UX
+  sidebarCollapsed: boolean;
+  wideMode: boolean;
+  zoomPercent: number;
+  serverStatus: 'unknown' | 'online' | 'offline';
+  serverLatencyMs: number | null;
+  openTabs: WorkspaceTab[];
+  splitPaneRoute: string | null;
 }
+
+const DEFAULT_TABS: WorkspaceTab[] = [
+  { href: '/', label: 'Dashboard', pinned: true },
+  { href: '/erp/admin', label: 'Executive Admin', pinned: false },
+];
 
 const initialState: DesktopState = {
   isDesktop: false,
@@ -37,10 +56,22 @@ const initialState: DesktopState = {
   isServerSettingsOpen: false,
   isWorkstationLocked: false,
   isHydrated: false,
+  sidebarCollapsed: false,
+  wideMode: true,
+  zoomPercent: 100,
+  serverStatus: 'unknown',
+  serverLatencyMs: null,
+  openTabs: DEFAULT_TABS,
+  splitPaneRoute: null,
 };
 
 export const hydrateDesktopWorkstation = createAsyncThunk('desktop/hydrate', async () => {
   const bridge = getDesktopBridge();
+  const savedSidebar =
+    typeof window !== 'undefined' ? localStorage.getItem('patientcare.ui.sidebarCollapsed') === 'true' : false;
+  const savedWide =
+    typeof window !== 'undefined' ? localStorage.getItem('patientcare.ui.wideMode') !== 'false' : true;
+
   if (!bridge) {
     return {
       isDesktop: false,
@@ -48,12 +79,16 @@ export const hydrateDesktopWorkstation = createAsyncThunk('desktop/hydrate', asy
       appVersion: '1.0.0',
       config: null as WorkstationConfig | null,
       isEncryptionAvailable: false,
+      zoomPercent: 100,
+      sidebarCollapsed: savedSidebar,
+      wideMode: savedWide,
     };
   }
 
-  const [config, isEncryptionAvailable] = await Promise.all([
+  const [config, isEncryptionAvailable, zoomPercent] = await Promise.all([
     bridge.config.get(),
     bridge.secrets.isEncryptionAvailable().catch(() => false),
+    bridge.window.getZoom ? bridge.window.getZoom().catch(() => 100) : Promise.resolve(100),
   ]);
 
   if (config?.apiBaseUrl) {
@@ -67,6 +102,9 @@ export const hydrateDesktopWorkstation = createAsyncThunk('desktop/hydrate', asy
     appVersion: bridge.appVersion,
     config,
     isEncryptionAvailable,
+    zoomPercent,
+    sidebarCollapsed: savedSidebar,
+    wideMode: savedWide,
   };
 });
 
@@ -93,6 +131,15 @@ export const saveDesktopWorkstationConfig = createAsyncThunk(
   }
 );
 
+export const updateDesktopZoom = createAsyncThunk('desktop/setZoom', async (percent: number) => {
+  const clamped = Math.max(80, Math.min(130, Math.round(percent)));
+  const bridge = getDesktopBridge();
+  if (bridge?.window?.setZoom) {
+    return bridge.window.setZoom(clamped);
+  }
+  return clamped;
+});
+
 const desktopSlice = createSlice({
   name: 'desktop',
   initialState,
@@ -109,6 +156,51 @@ const desktopSlice = createSlice({
         state.isCommandPaletteOpen = false;
       }
     },
+    toggleSidebarCollapsed: (state) => {
+      state.sidebarCollapsed = !state.sidebarCollapsed;
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('patientcare.ui.sidebarCollapsed', String(state.sidebarCollapsed));
+      }
+    },
+    setWideMode: (state, action: PayloadAction<boolean>) => {
+      state.wideMode = action.payload;
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('patientcare.ui.wideMode', String(action.payload));
+      }
+    },
+    setServerHeartbeat: (
+      state,
+      action: PayloadAction<{ status: 'unknown' | 'online' | 'offline'; latencyMs: number | null }>
+    ) => {
+      state.serverStatus = action.payload.status;
+      state.serverLatencyMs = action.payload.latencyMs;
+    },
+    openWorkspaceTab: (state, action: PayloadAction<{ href: string; label: string }>) => {
+      const { href, label } = action.payload;
+      if (!href || href.startsWith('/login') || href.startsWith('/register')) return;
+      const existing = state.openTabs.find((t) => t.href === href);
+      if (existing) {
+        existing.label = label;
+        return;
+      }
+      if (state.openTabs.length >= 10) {
+        const removableIdx = state.openTabs.findIndex((t) => !t.pinned);
+        if (removableIdx >= 0) state.openTabs.splice(removableIdx, 1);
+      }
+      state.openTabs.push({ href, label, pinned: href === '/' });
+    },
+    closeWorkspaceTab: (state, action: PayloadAction<string>) => {
+      const target = state.openTabs.find((t) => t.href === action.payload);
+      if (!target || target.pinned) return;
+      state.openTabs = state.openTabs.filter((t) => t.href !== action.payload);
+    },
+    togglePinWorkspaceTab: (state, action: PayloadAction<string>) => {
+      const target = state.openTabs.find((t) => t.href === action.payload);
+      if (target) target.pinned = !target.pinned;
+    },
+    setSplitPaneRoute: (state, action: PayloadAction<string | null>) => {
+      state.splitPaneRoute = action.payload;
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -117,6 +209,9 @@ const desktopSlice = createSlice({
         state.platform = action.payload.platform;
         state.appVersion = action.payload.appVersion;
         state.isEncryptionAvailable = action.payload.isEncryptionAvailable;
+        state.zoomPercent = action.payload.zoomPercent;
+        state.sidebarCollapsed = action.payload.sidebarCollapsed;
+        state.wideMode = action.payload.wideMode;
         if (action.payload.config) {
           state.apiBaseUrl = action.payload.config.apiBaseUrl;
           state.idleLockMinutes = action.payload.config.idleLockMinutes;
@@ -132,9 +227,23 @@ const desktopSlice = createSlice({
         state.minimizeToTray = action.payload.minimizeToTray;
         state.silentPrint = action.payload.silentPrint;
         state.defaultPrinter = action.payload.defaultPrinter;
+      })
+      .addCase(updateDesktopZoom.fulfilled, (state, action) => {
+        state.zoomPercent = action.payload;
       });
   },
 });
 
-export const { setCommandPaletteOpen, setServerSettingsOpen, setWorkstationLocked } = desktopSlice.actions;
+export const {
+  setCommandPaletteOpen,
+  setServerSettingsOpen,
+  setWorkstationLocked,
+  toggleSidebarCollapsed,
+  setWideMode,
+  setServerHeartbeat,
+  openWorkspaceTab,
+  closeWorkspaceTab,
+  togglePinWorkspaceTab,
+  setSplitPaneRoute,
+} = desktopSlice.actions;
 export default desktopSlice.reducer;

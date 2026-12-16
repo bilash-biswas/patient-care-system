@@ -1,11 +1,54 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import { BrowserWindow, Notification, dialog, ipcMain } from 'electron';
 import { DesktopConfigStore, WorkstationConfig, deriveHealthUrl } from './config-store';
-import type { DesktopPrinterInfo, ServerProbeResult } from './preload';
+import type {
+  DesktopPrinterInfo,
+  PopoutWindowInfo,
+  ServerProbeResult,
+  WorkstationSystemInfo,
+} from './preload';
+
+export interface PopoutController {
+  openModuleWindow: (route: string, title?: string) => Promise<PopoutWindowInfo>;
+  listPopouts: () => PopoutWindowInfo[];
+  closeAllPopouts: () => number;
+  getRendererOrigin: () => string;
+}
+
+export function clampZoomPercent(percent: number): number {
+  if (!Number.isFinite(percent)) return 100;
+  return Math.max(80, Math.min(130, Math.round(percent)));
+}
+
+export function collectWorkstationSystemInfo(
+  openPopoutCount: number,
+  rendererOrigin: string
+): WorkstationSystemInfo {
+  const cpus = os.cpus();
+  const gb = 1024 * 1024 * 1024;
+  return {
+    hostname: os.hostname(),
+    platform: process.platform,
+    osRelease: os.release(),
+    arch: process.arch,
+    cpuModel: cpus[0]?.model?.trim() || 'Unknown CPU',
+    cpuCores: cpus.length || 1,
+    totalMemoryGb: Number((os.totalmem() / gb).toFixed(1)),
+    freeMemoryGb: Number((os.freemem() / gb).toFixed(1)),
+    uptimeMinutes: Math.round(os.uptime() / 60),
+    electronVersion: process.versions.electron || 'n/a',
+    chromeVersion: process.versions.chrome || 'n/a',
+    nodeVersion: process.versions.node || 'n/a',
+    openPopoutCount,
+    rendererOrigin,
+  };
+}
 
 export function registerDesktopIpcHandlers(
   getMainWindow: () => BrowserWindow | null,
-  configStore: DesktopConfigStore
+  configStore: DesktopConfigStore,
+  popouts: PopoutController
 ): void {
   // Window controls
   ipcMain.handle('desktop:window:minimize', () => {
@@ -29,6 +72,35 @@ export function registerDesktopIpcHandlers(
 
   ipcMain.handle('desktop:window:isMaximized', () => {
     return getMainWindow()?.isMaximized() ?? false;
+  });
+
+  // Zoom controls (80% - 130%)
+  ipcMain.handle('desktop:window:getZoom', () => {
+    const win = getMainWindow();
+    if (!win) return 100;
+    return clampZoomPercent(win.webContents.getZoomFactor() * 100);
+  });
+
+  ipcMain.handle('desktop:window:setZoom', (_evt, percent: number) => {
+    const clamped = clampZoomPercent(percent);
+    const win = getMainWindow();
+    if (win) {
+      win.webContents.setZoomFactor(clamped / 100);
+    }
+    return clamped;
+  });
+
+  // Multi-monitor pop-out windows
+  ipcMain.handle('desktop:window:openModuleWindow', (_evt, route: string, title?: string) => {
+    return popouts.openModuleWindow(route, title);
+  });
+
+  ipcMain.handle('desktop:window:listPopouts', () => {
+    return popouts.listPopouts();
+  });
+
+  ipcMain.handle('desktop:window:closeAllPopouts', () => {
+    return popouts.closeAllPopouts();
   });
 
   // Workstation config & server health probe
@@ -143,6 +215,39 @@ export function registerDesktopIpcHandlers(
       return { saved: true, filePath: result.filePath };
     }
   );
+
+  // Native CSV / JSON / TXT export for audit logs, RBAC matrix, and reports
+  ipcMain.handle(
+    'desktop:files:saveTextFile',
+    async (
+      _evt,
+      options: { defaultName: string; content: string; extension: 'csv' | 'json' | 'txt' }
+    ): Promise<{ saved: boolean; filePath?: string }> => {
+      const win = getMainWindow();
+      const ext = options.extension || 'txt';
+      const defaultPath = options.defaultName.endsWith(`.${ext}`)
+        ? options.defaultName
+        : `${options.defaultName}.${ext}`;
+
+      const result = await dialog.showSaveDialog(win ?? undefined!, {
+        title: 'Export Hospital ERP Data',
+        defaultPath,
+        filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+      });
+
+      if (result.canceled || !result.filePath) {
+        return { saved: false };
+      }
+
+      fs.writeFileSync(result.filePath, options.content, 'utf-8');
+      return { saved: true, filePath: result.filePath };
+    }
+  );
+
+  // Workstation hardware & runtime telemetry
+  ipcMain.handle('desktop:system:getInfo', (): WorkstationSystemInfo => {
+    return collectWorkstationSystemInfo(popouts.listPopouts().length, popouts.getRendererOrigin());
+  });
 
   // Native OS notifications
   ipcMain.handle('desktop:notifications:show', (_evt, title: string, body: string): boolean => {

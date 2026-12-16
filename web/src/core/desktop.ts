@@ -9,7 +9,9 @@ export interface WorkstationConfig {
 export type DesktopShortcutEvent =
   | 'open-command-palette'
   | 'open-server-settings'
-  | 'lock-workstation';
+  | 'lock-workstation'
+  | 'toggle-split-view'
+  | 'toggle-sidebar';
 
 export interface ServerProbeResult {
   reachable: boolean;
@@ -25,6 +27,29 @@ export interface DesktopPrinterInfo {
   isDefault: boolean;
 }
 
+export interface WorkstationSystemInfo {
+  hostname: string;
+  platform: string;
+  osRelease: string;
+  arch: string;
+  cpuModel: string;
+  cpuCores: number;
+  totalMemoryGb: number;
+  freeMemoryGb: number;
+  uptimeMinutes: number;
+  electronVersion: string;
+  chromeVersion: string;
+  nodeVersion: string;
+  openPopoutCount: number;
+  rendererOrigin: string;
+}
+
+export interface PopoutWindowInfo {
+  id: string;
+  title: string;
+  route: string;
+}
+
 export interface PatientCareDesktopApi {
   isDesktop: true;
   platform: string;
@@ -35,6 +60,11 @@ export interface PatientCareDesktopApi {
     close: () => Promise<void>;
     isMaximized: () => Promise<boolean>;
     onMaximizedChange: (cb: (maximized: boolean) => void) => () => void;
+    getZoom: () => Promise<number>;
+    setZoom: (percent: number) => Promise<number>;
+    openModuleWindow: (route: string, title?: string) => Promise<PopoutWindowInfo>;
+    listPopouts: () => Promise<PopoutWindowInfo[]>;
+    closeAllPopouts: () => Promise<number>;
   };
   config: {
     get: () => Promise<WorkstationConfig>;
@@ -51,6 +81,16 @@ export interface PatientCareDesktopApi {
     getPrinters: () => Promise<DesktopPrinterInfo[]>;
     printCurrentPage: (opts?: { silent?: boolean; deviceName?: string }) => Promise<boolean>;
     savePdf: (fileName: string, base64Data: string) => Promise<{ saved: boolean; filePath?: string }>;
+  };
+  files: {
+    saveTextFile: (options: {
+      defaultName: string;
+      content: string;
+      extension: 'csv' | 'json' | 'txt';
+    }) => Promise<{ saved: boolean; filePath?: string }>;
+  };
+  system: {
+    getInfo: () => Promise<WorkstationSystemInfo>;
   };
   notifications: {
     show: (title: string, body: string) => Promise<boolean>;
@@ -109,4 +149,34 @@ export async function blobToBase64(blob: Blob): Promise<string> {
     binary += String.fromCharCode(bytes[i]);
   }
   return btoa(binary);
+}
+
+export async function exportWorkstationTextFile(options: {
+  defaultName: string;
+  content: string;
+  extension: 'csv' | 'json' | 'txt';
+}): Promise<{ saved: boolean; filePath?: string }> {
+  const desktop = getDesktopBridge();
+  if (desktop?.files?.saveTextFile) {
+    return desktop.files.saveTextFile(options);
+  }
+  if (typeof window !== 'undefined') {
+    const mime =
+      options.extension === 'json'
+        ? 'application/json'
+        : options.extension === 'csv'
+          ? 'text/csv;charset=utf-8'
+          : 'text/plain;charset=utf-8';
+    const blob = new Blob([options.content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = options.defaultName.endsWith(`.${options.extension}`)
+      ? options.defaultName
+      : `${options.defaultName}.${options.extension}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return { saved: true };
+  }
+  return { saved: false };
 }

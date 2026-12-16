@@ -173,12 +173,12 @@ In `Development` mode (when no Admin exists yet), `SeedData` provisions an initi
 
 ## Automated Testing & CI/CD
 
-All four targets have automated test suites wired into [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (**170 automated tests**, `0` warnings, `0` errors):
+All four targets have automated test suites wired into [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (**175 automated tests**, `0` warnings, `0` errors):
 
 | Layer | Command | Coverage |
 | :--- | :--- | :--- |
 | **Backend (`.NET 9` — 7 Test Projects)** | `dotnet test PatientManagementSystem.sln --configuration Release --filter "Category!=Postgres"` | **119 tests:** 91 legacy service unit tests, 4 Modular Monolith architecture tests, 20 Phase 1–4 ERP integration tests, and 4 real ASP.NET Core HTTP E2E tests (including 24-endpoint mobile sync) |
 | **Backend Live PostgreSQL 15 Migrations** | `dotnet test tests/HospitalErp.E2ETests/HospitalErp.E2ETests.csproj --configuration Release --filter "Category=Postgres"` | Applies all 17 EF Core schema migrations against live PostgreSQL 15 (`TEST_POSTGRES_CONNECTION`) and executes round-trip assertions in CI |
-| **Web Portal (`Next.js 16` + Vitest + RTL)** | `cd web && npm test && npx tsc --noEmit && npm run lint && npm run build` | **23 tests** across 6 suites (API interceptors & `Idempotency-Key`, Redux `authSlice`/`erpSlice`, `ErpPrimitives`, RBAC `Sidebar`, `ErpCommandCenter`, and Desktop Workstation components) + TypeScript, ESLint 9, and 32-route Turbopack production build |
-| **Desktop Shell (`Electron 35` + Vitest)** | `cd desktop && npm run typecheck && npm test && npm run build:electron` | **6 tests** across 2 suites (`config-store.test.ts`, `next-server.test.ts`) verifying server URL validation, encrypted `safeStorage` secrets, ephemeral port allocation, and standalone server resolution |
+| **Web Portal (`Next.js 16` + Vitest + RTL)** | `cd web && npm test && npx tsc --noEmit && npm run lint && npm run build` | **26 tests** across 7 suites (API interceptors & `Idempotency-Key`, Redux `authSlice`/`erpSlice`, `ErpPrimitives`, RBAC `Sidebar`, `ErpCommandCenter`, Wide Executive Admin Panel, and Desktop Workstation components) + TypeScript, ESLint 9, and 32-route Turbopack production build |
+| **Desktop Shell (`Electron 35` + Vitest)** | `cd desktop && npm run typecheck && npm test && npm run build:electron` | **8 tests** across 3 suites (`config-store.test.ts`, `ipc-helpers.test.ts`, `next-server.test.ts`) verifying server URL validation, encrypted `safeStorage` secrets, zoom clamping, hardware telemetry, ephemeral port allocation, and standalone server resolution |
 | **Mobile App (`Flutter`)** | `cd mobile && flutter analyze && flutter test` | **22 tests** across 3 suites (`core_test.dart`, `erp_sync_test.dart`, `erp_screens_test.dart`) verifying validators, 12-role routing, RBAC, wire-contract sync fixes, `ErpContextNotifier`, and full ERP screen widget tests |

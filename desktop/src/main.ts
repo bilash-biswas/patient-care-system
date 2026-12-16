@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BrowserWindow, Tray, app, nativeImage, safeStorage, shell } from 'electron';
 import { DesktopConfigStore } from './config-store';
-import { registerDesktopIpcHandlers } from './ipc-handlers';
+import { PopoutController, registerDesktopIpcHandlers } from './ipc-handlers';
 import { NextStandaloneServer } from './next-server';
+import type { PopoutWindowInfo } from './preload';
 import { createHospitalTray } from './tray';
 
 const isDev = process.argv.includes('--dev') || process.env.NODE_ENV === 'development';
@@ -13,7 +14,9 @@ const desktopRoot = path.resolve(__dirname, '..');
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
+let activeRendererOrigin = devServerUrl;
 const nextServer = new NextStandaloneServer();
+const popoutWindows = new Map<string, { win: BrowserWindow; info: PopoutWindowInfo }>();
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
@@ -28,18 +31,87 @@ if (!gotSingleInstanceLock) {
   });
 }
 
+function getIconImage(): Electron.NativeImage | undefined {
+  const iconPath = app.isPackaged
+    ? path.join(process.resourcesPath, 'icon.png')
+    : path.join(desktopRoot, 'assets', 'icon.png');
+  return fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : undefined;
+}
+
+const popoutController: PopoutController = {
+  async openModuleWindow(route: string, title?: string): Promise<PopoutWindowInfo> {
+    const cleanRoute = route.startsWith('/') ? route : `/${route}`;
+    const id = `popout-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const windowTitle = title ? `${title} — PatientCare ERP` : `PatientCare Hospital ERP (${cleanRoute})`;
+    const targetUrl = `${activeRendererOrigin.replace(/\/+$/, '')}${cleanRoute}`;
+
+    const child = new BrowserWindow({
+      width: 1280,
+      height: 820,
+      minWidth: 900,
+      minHeight: 600,
+      title: windowTitle,
+      backgroundColor: '#020617',
+      icon: getIconImage(),
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        spellcheck: true,
+      },
+    });
+
+    const info: PopoutWindowInfo = { id, title: windowTitle, route: cleanRoute };
+    popoutWindows.set(id, { win: child, info });
+
+    child.on('closed', () => {
+      popoutWindows.delete(id);
+    });
+
+    child.webContents.setWindowOpenHandler(({ url }) => {
+      if (url.startsWith('http://') || url.startsWith('https://')) {
+        void shell.openExternal(url);
+      }
+      return { action: 'deny' };
+    });
+
+    await child.loadURL(targetUrl);
+    return info;
+  },
+
+  listPopouts(): PopoutWindowInfo[] {
+    return Array.from(popoutWindows.values()).map((entry) => entry.info);
+  },
+
+  closeAllPopouts(): number {
+    let closed = 0;
+    for (const entry of Array.from(popoutWindows.values())) {
+      if (!entry.win.isDestroyed()) {
+        entry.win.close();
+        closed++;
+      }
+    }
+    popoutWindows.clear();
+    return closed;
+  },
+
+  getRendererOrigin(): string {
+    return activeRendererOrigin;
+  },
+};
+
 async function createMainWindow(configStore: DesktopConfigStore, startUrl: string): Promise<BrowserWindow> {
-  const iconPath = path.join(desktopRoot, 'assets', 'icon.png');
   const win = new BrowserWindow({
-    width: 1440,
-    height: 920,
+    width: 1520,
+    height: 940,
     minWidth: 1080,
     minHeight: 700,
     frame: false,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
     backgroundColor: '#020617',
     show: false,
-    icon: fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : undefined,
+    icon: getIconImage(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -73,7 +145,6 @@ async function createMainWindow(configStore: DesktopConfigStore, startUrl: strin
     mainWindow = null;
   });
 
-  // Security: open external links in default OS browser instead of spawning new Electron windows
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http://') || url.startsWith('https://')) {
       void shell.openExternal(url);
@@ -87,7 +158,7 @@ async function createMainWindow(configStore: DesktopConfigStore, startUrl: strin
 
 app.whenReady().then(async () => {
   const configStore = new DesktopConfigStore(app.getPath('userData'), safeStorage);
-  registerDesktopIpcHandlers(() => mainWindow, configStore);
+  registerDesktopIpcHandlers(() => mainWindow, configStore, popoutController);
 
   let targetUrl = devServerUrl;
   if (!isDev) {
@@ -99,6 +170,7 @@ app.whenReady().then(async () => {
       apiBaseUrl: cfg.apiBaseUrl,
     });
   }
+  activeRendererOrigin = targetUrl;
 
   mainWindow = await createMainWindow(configStore, targetUrl);
   tray = createHospitalTray({
@@ -121,6 +193,7 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  popoutController.closeAllPopouts();
   nextServer.stop();
   tray?.destroy();
 });

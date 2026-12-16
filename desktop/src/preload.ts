@@ -4,7 +4,9 @@ import type { WorkstationConfig } from './config-store';
 export type DesktopShortcutEvent =
   | 'open-command-palette'
   | 'open-server-settings'
-  | 'lock-workstation';
+  | 'lock-workstation'
+  | 'toggle-split-view'
+  | 'toggle-sidebar';
 
 export interface ServerProbeResult {
   reachable: boolean;
@@ -20,6 +22,29 @@ export interface DesktopPrinterInfo {
   isDefault: boolean;
 }
 
+export interface WorkstationSystemInfo {
+  hostname: string;
+  platform: NodeJS.Platform;
+  osRelease: string;
+  arch: string;
+  cpuModel: string;
+  cpuCores: number;
+  totalMemoryGb: number;
+  freeMemoryGb: number;
+  uptimeMinutes: number;
+  electronVersion: string;
+  chromeVersion: string;
+  nodeVersion: string;
+  openPopoutCount: number;
+  rendererOrigin: string;
+}
+
+export interface PopoutWindowInfo {
+  id: string;
+  title: string;
+  route: string;
+}
+
 export interface PatientCareDesktopApi {
   isDesktop: true;
   platform: NodeJS.Platform;
@@ -30,6 +55,11 @@ export interface PatientCareDesktopApi {
     close: () => Promise<void>;
     isMaximized: () => Promise<boolean>;
     onMaximizedChange: (cb: (maximized: boolean) => void) => () => void;
+    getZoom: () => Promise<number>;
+    setZoom: (percent: number) => Promise<number>;
+    openModuleWindow: (route: string, title?: string) => Promise<PopoutWindowInfo>;
+    listPopouts: () => Promise<PopoutWindowInfo[]>;
+    closeAllPopouts: () => Promise<number>;
   };
   config: {
     get: () => Promise<WorkstationConfig>;
@@ -46,6 +76,16 @@ export interface PatientCareDesktopApi {
     getPrinters: () => Promise<DesktopPrinterInfo[]>;
     printCurrentPage: (opts?: { silent?: boolean; deviceName?: string }) => Promise<boolean>;
     savePdf: (fileName: string, base64Data: string) => Promise<{ saved: boolean; filePath?: string }>;
+  };
+  files: {
+    saveTextFile: (options: {
+      defaultName: string;
+      content: string;
+      extension: 'csv' | 'json' | 'txt';
+    }) => Promise<{ saved: boolean; filePath?: string }>;
+  };
+  system: {
+    getInfo: () => Promise<WorkstationSystemInfo>;
   };
   notifications: {
     show: (title: string, body: string) => Promise<boolean>;
@@ -69,6 +109,11 @@ const desktopApi: PatientCareDesktopApi = {
       ipcRenderer.on('desktop:window:maximized-changed', listener);
       return () => ipcRenderer.removeListener('desktop:window:maximized-changed', listener);
     },
+    getZoom: () => ipcRenderer.invoke('desktop:window:getZoom'),
+    setZoom: (percent) => ipcRenderer.invoke('desktop:window:setZoom', percent),
+    openModuleWindow: (route, title) => ipcRenderer.invoke('desktop:window:openModuleWindow', route, title),
+    listPopouts: () => ipcRenderer.invoke('desktop:window:listPopouts'),
+    closeAllPopouts: () => ipcRenderer.invoke('desktop:window:closeAllPopouts'),
   },
   config: {
     get: () => ipcRenderer.invoke('desktop:config:get'),
@@ -85,6 +130,12 @@ const desktopApi: PatientCareDesktopApi = {
     getPrinters: () => ipcRenderer.invoke('desktop:printing:getPrinters'),
     printCurrentPage: (opts) => ipcRenderer.invoke('desktop:printing:printCurrentPage', opts),
     savePdf: (fileName, base64Data) => ipcRenderer.invoke('desktop:printing:savePdf', fileName, base64Data),
+  },
+  files: {
+    saveTextFile: (options) => ipcRenderer.invoke('desktop:files:saveTextFile', options),
+  },
+  system: {
+    getInfo: () => ipcRenderer.invoke('desktop:system:getInfo'),
   },
   notifications: {
     show: (title, body) => ipcRenderer.invoke('desktop:notifications:show', title, body),
