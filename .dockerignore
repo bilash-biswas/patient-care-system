@@ -12,6 +12,7 @@
 **/.next/
 web/
 mobile/
+desktop/
 tests/
 PatientManagementSystem.Tests/
 *.user

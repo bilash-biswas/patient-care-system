@@ -4,6 +4,7 @@ copyright: Copyright © 2026 PatientCare Health Network
 directories:
   output: release
   buildResources: assets
+afterPack: scripts/after-pack.cjs
 files:
   - dist/**/*
   - package.json

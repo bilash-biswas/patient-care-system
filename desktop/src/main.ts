@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { BrowserWindow, Tray, app, nativeImage, safeStorage, shell } from 'electron';
+import { BrowserWindow, Tray, app, dialog, nativeImage, safeStorage, shell } from 'electron';
 import { DesktopConfigStore } from './config-store';
 import { PopoutController, registerDesktopIpcHandlers } from './ipc-handlers';
 import { NextStandaloneServer } from './next-server';
@@ -121,9 +121,15 @@ async function createMainWindow(configStore: DesktopConfigStore, startUrl: strin
     },
   });
 
-  win.once('ready-to-show', () => {
-    win.show();
-  });
+  const showSafely = () => {
+    if (!win.isDestroyed() && !win.isVisible()) {
+      win.show();
+      win.focus();
+    }
+  };
+
+  win.once('ready-to-show', showSafely);
+  win.webContents.once('did-finish-load', showSafely);
 
   win.on('maximize', () => {
     win.webContents.send('desktop:window:maximized-changed', true);
@@ -157,38 +163,65 @@ async function createMainWindow(configStore: DesktopConfigStore, startUrl: strin
 }
 
 app.whenReady().then(async () => {
-  const configStore = new DesktopConfigStore(app.getPath('userData'), safeStorage);
-  registerDesktopIpcHandlers(() => mainWindow, configStore, popoutController);
-
-  let targetUrl = devServerUrl;
-  if (!isDev) {
-    const cfg = configStore.getConfig();
-    targetUrl = await nextServer.start({
-      isPackaged: app.isPackaged,
-      resourcesPath: process.resourcesPath,
-      desktopRoot,
-      apiBaseUrl: cfg.apiBaseUrl,
-    });
-  }
-  activeRendererOrigin = targetUrl;
-
-  mainWindow = await createMainWindow(configStore, targetUrl);
-  tray = createHospitalTray({
-    desktopRoot,
-    resourcesPath: process.resourcesPath,
-    isPackaged: app.isPackaged,
-    getMainWindow: () => mainWindow,
-    onQuitRequested: () => {
-      isQuitting = true;
-    },
-  });
-
-  app.on('activate', () => {
-    if (mainWindow) {
-      mainWindow.show();
-      mainWindow.focus();
+  const userDataDir = app.getPath('userData');
+  const logFile = path.join(userDataDir, 'startup.log');
+  const writeLog = (msg: string) => {
+    try {
+      fs.mkdirSync(userDataDir, { recursive: true });
+      fs.appendFileSync(logFile, `[${new Date().toISOString()}] ${msg}\n`, 'utf-8');
+    } catch {
+      // ignore logging error
     }
-  });
+  };
+
+  try {
+    writeLog(`Starting PatientCare Desktop (isPackaged=${app.isPackaged}, isDev=${isDev})`);
+    const configStore = new DesktopConfigStore(userDataDir, safeStorage);
+    registerDesktopIpcHandlers(() => mainWindow, configStore, popoutController);
+
+    let targetUrl = devServerUrl;
+    if (!isDev) {
+      const cfg = configStore.getConfig();
+      writeLog(`Starting embedded Next.js standalone server (apiBaseUrl=${cfg.apiBaseUrl})`);
+      targetUrl = await nextServer.start({
+        isPackaged: app.isPackaged,
+        resourcesPath: process.resourcesPath,
+        desktopRoot,
+        apiBaseUrl: cfg.apiBaseUrl,
+      });
+      writeLog(`Embedded Next.js ready at ${targetUrl}`);
+    }
+    activeRendererOrigin = targetUrl;
+
+    mainWindow = await createMainWindow(configStore, targetUrl);
+    tray = createHospitalTray({
+      desktopRoot,
+      resourcesPath: process.resourcesPath,
+      isPackaged: app.isPackaged,
+      getMainWindow: () => mainWindow,
+      onQuitRequested: () => {
+        isQuitting = true;
+      },
+    });
+    writeLog('Main window and system tray initialized cleanly.');
+
+    app.on('activate', () => {
+      if (mainWindow) {
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.stack || err.message : String(err);
+    writeLog(`FATAL STARTUP ERROR: ${message}`);
+    dialog.showErrorBox(
+      'PatientCare Hospital ERP — Startup Error',
+      `The desktop application could not start.\n\n${err instanceof Error ? err.message : String(err)}\n\nDiagnostic log: ${logFile}`
+    );
+    isQuitting = true;
+    nextServer.stop();
+    app.quit();
+  }
 });
 
 app.on('before-quit', () => {

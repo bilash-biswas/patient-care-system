@@ -44,11 +44,19 @@ export function resolveStandaloneServerEntry(options: {
   );
 }
 
-export async function waitForHttpReady(url: string, timeoutMs = 20000): Promise<void> {
+export async function waitForHttpReady(
+  url: string,
+  timeoutMs = 20000,
+  checkAborted?: () => string | null
+): Promise<void> {
   const startedAt = Date.now();
   let lastErr: unknown = null;
 
   while (Date.now() - startedAt < timeoutMs) {
+    const abortReason = checkAborted?.();
+    if (abortReason) {
+      throw new Error(abortReason);
+    }
     try {
       const res = await fetch(url, { redirect: 'manual' });
       if (res.status >= 200 && res.status < 500) {
@@ -57,7 +65,7 @@ export async function waitForHttpReady(url: string, timeoutMs = 20000): Promise<
     } catch (err) {
       lastErr = err;
     }
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 200));
   }
 
   throw new Error(`Timed out waiting for renderer at ${url}: ${String(lastErr ?? 'no response')}`);
@@ -77,6 +85,9 @@ export class NextStandaloneServer {
     const port = await findAvailablePort('127.0.0.1');
     const url = `http://127.0.0.1:${port}`;
 
+    let earlyExitError: string | null = null;
+    const stderrChunks: string[] = [];
+
     this.child = spawn(process.execPath, [serverJsPath], {
       cwd,
       env: {
@@ -92,10 +103,25 @@ export class NextStandaloneServer {
     });
 
     this.child.stderr?.on('data', (chunk: Buffer) => {
-      console.error('[next-standalone]', chunk.toString('utf-8').trim());
+      const text = chunk.toString('utf-8').trim();
+      if (text) {
+        stderrChunks.push(text);
+        console.error('[next-standalone]', text);
+      }
     });
 
-    await waitForHttpReady(url, 25000);
+    this.child.on('error', (err) => {
+      earlyExitError = `Failed to spawn embedded renderer process: ${err.message}`;
+    });
+
+    this.child.on('exit', (code, signal) => {
+      if (!this.url) {
+        const detail = stderrChunks.join('\n') || `exit code ${code ?? 'null'} (signal ${signal ?? 'none'})`;
+        earlyExitError = `Embedded Next.js renderer exited unexpectedly:\n${detail}`;
+      }
+    });
+
+    await waitForHttpReady(url, 25000, () => earlyExitError);
     this.url = url;
     return url;
   }

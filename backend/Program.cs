@@ -313,18 +313,30 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("PatientOnly", policy => policy.RequireRole("Patient"));
 });
 
-// Add CORS (configurable via Cors:AllowedOrigins)
+// Add CORS (configurable via Cors:AllowedOrigins + loopback origins for Electron Desktop standalone renderer)
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
     ?? new[] { "http://localhost:3000", "http://localhost:5173" };
+var allowedOriginSet = new HashSet<string>(allowedOrigins, StringComparer.OrdinalIgnoreCase);
 
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policyBuilder =>
     {
-        policyBuilder.WithOrigins(allowedOrigins)
-               .AllowAnyMethod()
-               .AllowAnyHeader()
-               .AllowCredentials();
+        policyBuilder.SetIsOriginAllowed(origin =>
+        {
+            if (allowedOriginSet.Contains(origin)) return true;
+            if (Uri.TryCreate(origin, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+                (uri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+                 uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+            return false;
+        })
+        .AllowAnyMethod()
+        .AllowAnyHeader()
+        .AllowCredentials();
     });
 });
 
