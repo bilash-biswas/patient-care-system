@@ -11,19 +11,21 @@ namespace PatientManagementSystem.Data
         {
             using var scope = serviceProvider.CreateScope();
             var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var config = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+            var env = scope.ServiceProvider.GetRequiredService<IWebHostEnvironment>();
 
-            // Ensure database is created
-            await context.Database.EnsureCreatedAsync();
+            var adminEmail = config["SeedSettings:AdminEmail"] ?? "admin@hospital.com";
+            var adminPassword = config["SeedSettings:AdminPassword"] ?? (env.IsDevelopment() ? "Admin@123" : null);
 
-            // Seed Admin User
-            var existingAdmin = await context.Users.FirstOrDefaultAsync(u => u.Role == "Admin");
-            if (existingAdmin == null)
+            // Seed initial Admin only if no Admin exists; NEVER overwrite existing credentials!
+            var existingAdmin = await context.Users.AnyAsync(u => u.Role == "Admin");
+            if (!existingAdmin && !string.IsNullOrWhiteSpace(adminPassword))
             {
                 var adminUser = new User
                 {
-                    Email = "admin@hospital.com",
+                    Email = adminEmail,
                     Username = "admin",
-                    PasswordHash = BCrypt.Net.BCrypt.HashPassword("Admin@123"),
+                    PasswordHash = BCrypt.Net.BCrypt.HashPassword(adminPassword),
                     FirstName = "System",
                     LastName = "Administrator",
                     Role = "Admin",
@@ -31,13 +33,14 @@ namespace PatientManagementSystem.Data
                     CreatedAt = DateTime.UtcNow
                 };
                 context.Users.Add(adminUser);
+                await context.SaveChangesAsync();
             }
-            else
+
+            // Demo staff & sample patient data are strictly Development-only
+            if (!env.IsDevelopment())
             {
-                existingAdmin.Email = "admin@hospital.com";
-                existingAdmin.PasswordHash = BCrypt.Net.BCrypt.HashPassword("Admin@123");
+                return;
             }
-            await context.SaveChangesAsync();
 
             // Seed Doctor User
             if (!await context.Users.AnyAsync(u => u.Role == "Doctor"))

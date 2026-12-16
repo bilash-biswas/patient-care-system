@@ -33,6 +33,9 @@ namespace PatientManagementSystem.Controllers
         {
             try
             {
+                page = Math.Max(1, page);
+                pageSize = Math.Clamp(pageSize, 1, 100);
+
                 var (nurses, totalCount) = await _nurseService.GetNursesAsync(search, isActive, page, pageSize);
 
                 var nurseListDto = nurses.Select(u => new {

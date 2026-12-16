@@ -101,12 +101,14 @@ graph TD
 ## 🚀 Installation & Local Launch
 
 ### Option A: Complete Docker Deployment (All Services)
-Launch all components (Npgsql Database, Redis cache, pgAdmin, Backend Web API, and Next.js Web Portal) in one containerized network:
+Copy `.env.example` to `.env`, set your local passwords, JWT secret (min 32 chars), and Stripe keys, then launch all components:
 ```bash
+cp .env.example .env
 docker compose up -d --build
 ```
 * **Next.js Portal**: `http://localhost:3000`
-* **API Swagger Docs**: `http://localhost:5278`
+* **API Health**: `http://localhost:5278/health`
+* **API Swagger Docs** (Development): `http://localhost:5278`
 * **Hangfire Dashboard**: `http://localhost:5278/hangfire`
 
 ---
@@ -116,7 +118,7 @@ docker compose up -d --build
 #### 1. Setup Backend Dependencies
 Start Database and Redis cache containers:
 ```bash
-docker compose up -d postgres redis
+docker compose up -d db redis
 ```
 
 #### 2. Start ASP.NET Core API

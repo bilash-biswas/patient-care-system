@@ -48,6 +48,7 @@ export default function LoginPage() {
       dispatch(setCredentials({
         user: userObject,
         token: data.token || data.Token,
+        refreshToken: data.refreshToken || data.RefreshToken,
       }));
 
       router.push('/');

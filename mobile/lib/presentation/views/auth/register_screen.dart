@@ -24,7 +24,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _lastNameController = TextEditingController();
   final _phoneController = TextEditingController();
 
-  String _selectedRole = 'Patient';
+  static const String _defaultRole = 'Patient';
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
 
@@ -61,7 +61,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             phoneNumber: _phoneController.text.isNotEmpty
                 ? _phoneController.text
                 : null,
-            role: _selectedRole,
+            role: _defaultRole,
           );
 
       final authState = ref.read(authViewModelProvider);
@@ -71,81 +71,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         }
       }
     }
-  }
-
-  Widget _buildRoleChoiceCard({
-    required String role,
-    required IconData icon,
-    required bool isSelected,
-    required bool isDark,
-  }) {
-    final activeColor = role == 'Patient'
-        ? AppColors.primary
-        : role == 'Doctor'
-        ? AppColors.secondary
-        : AppColors.success;
-
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          setState(() {
-            _selectedRole = role;
-          });
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? activeColor.withValues(alpha: 0.08)
-                : (isDark ? AppColors.surfaceDark : AppColors.surface),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isSelected
-                  ? activeColor
-                  : (isDark ? AppColors.borderDark : AppColors.border),
-              width: isSelected ? 2 : 1,
-            ),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: activeColor.withValues(alpha: 0.12),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ]
-                : [],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                color: isSelected
-                    ? activeColor
-                    : (isDark
-                          ? AppColors.textSecondaryDark
-                          : AppColors.textSecondary),
-                size: 24,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                role,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                  color: isSelected
-                      ? activeColor
-                      : (isDark
-                            ? AppColors.textPrimaryDark
-                            : AppColors.textPrimary),
-                  fontSize: 13,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   @override
@@ -400,45 +325,36 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                           ),
                           const SizedBox(height: 24),
 
-                          // Custom Segmented Choice Cards for Roles
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Account Role',
-                                style: AppTextStyles.bodyMedium.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  color: isDark
-                                      ? AppColors.textPrimaryDark
-                                      : AppColors.textPrimary,
+                          // Patient Portal Notice (clinical staff provisioned by Hospital Admin)
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: AppColors.primary.withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.verified_user_outlined,
+                                  color: AppColors.primary,
+                                  size: 22,
                                 ),
-                              ),
-                              const SizedBox(height: 12),
-                              Row(
-                                children: [
-                                  _buildRoleChoiceCard(
-                                    role: 'Patient',
-                                    icon: Icons.personal_injury_outlined,
-                                    isSelected: _selectedRole == 'Patient',
-                                    isDark: isDark,
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    'Self-registration creates a Patient account. Clinical & hospital staff accounts are provisioned by your administrator.',
+                                    style: AppTextStyles.bodySmall.copyWith(
+                                      color: isDark
+                                          ? AppColors.textSecondaryDark
+                                          : AppColors.textSecondary,
+                                    ),
                                   ),
-                                  const SizedBox(width: 12),
-                                  _buildRoleChoiceCard(
-                                    role: 'Doctor',
-                                    icon: Icons.medical_information_outlined,
-                                    isSelected: _selectedRole == 'Doctor',
-                                    isDark: isDark,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  _buildRoleChoiceCard(
-                                    role: 'Nurse',
-                                    icon: Icons.local_hospital_outlined,
-                                    isSelected: _selectedRole == 'Nurse',
-                                    isDark: isDark,
-                                  ),
-                                ],
-                              ),
-                            ],
+                                ),
+                              ],
+                            ),
                           ),
                           const SizedBox(height: 24),
 

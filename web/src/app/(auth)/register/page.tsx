@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Stethoscope, User, Mail, Lock, Phone, Eye, EyeOff, Check, HeartPulse } from 'lucide-react';
+import { Stethoscope, User, Mail, Lock, Phone, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { Button } from '@/presentation/components/Button';
 import { Card } from '@/presentation/components/Card';
 import api from '@/core/api';
@@ -51,6 +51,7 @@ export default function RegisterPage() {
       dispatch(setCredentials({
         user: userObject,
         token: data.token || data.Token,
+        refreshToken: data.refreshToken || data.RefreshToken,
       }));
 
       router.push('/');
@@ -61,29 +62,8 @@ export default function RegisterPage() {
     }
   };
 
-  const roles = [
-    {
-      name: 'Patient',
-      description: 'Access medical charts, track prescriptions & schedule visits.',
-      icon: User,
-      textColor: 'text-blue-600 dark:text-blue-400',
-      bgGlow: 'group-hover:bg-blue-500/10',
-    },
-    {
-      name: 'Doctor',
-      description: 'Consult patient files, update records & manage scheduling.',
-      icon: Stethoscope,
-      textColor: 'text-teal-600 dark:text-teal-400',
-      bgGlow: 'group-hover:bg-teal-500/10',
-    },
-    {
-      name: 'Nurse',
-      description: 'Coordinate triages, administer care plans & assist staff.',
-      icon: HeartPulse,
-      textColor: 'text-pink-600 dark:text-pink-400',
-      bgGlow: 'group-hover:bg-pink-500/10',
-    },
-  ];
+  // Public self-registration creates Patient accounts only.
+  // Hospital staff (Doctors, Nurses, Admins) are provisioned by Hospital Administration.
 
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 font-sans transition-all duration-300">
@@ -168,43 +148,14 @@ export default function RegisterPage() {
           <Card className="p-8 border border-slate-200/50 dark:border-slate-800/80 shadow-2xl bg-white/80 dark:bg-slate-900/60 backdrop-blur-lg rounded-3xl">
             <form onSubmit={handleRegister} className="grid grid-cols-1 md:grid-cols-2 gap-6">
               
-              {/* Interactive Role Cards */}
-              <div className="md:col-span-2 space-y-3">
-                <label className="block text-[10px] font-black text-secondary-400 dark:text-secondary-500 uppercase tracking-widest">
-                  Select Portal Role
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {roles.map((roleItem) => {
-                    const IconComponent = roleItem.icon;
-                    const isSelected = formData.role === roleItem.name;
-                    
-                    return (
-                      <div
-                        key={roleItem.name}
-                        onClick={() => setFormData({ ...formData, role: roleItem.name })}
-                        className={`group relative p-4 rounded-2xl border-2 cursor-pointer transition-all duration-300 flex flex-col items-center text-center space-y-2 select-none hover:scale-[1.02] ${
-                          isSelected
-                            ? 'border-primary-500 bg-primary-50/10 dark:bg-primary-950/10 shadow-lg shadow-primary-500/5'
-                            : 'border-slate-200/60 dark:border-slate-800/60 bg-white/40 dark:bg-slate-950/20 hover:border-slate-300 dark:hover:border-slate-700'
-                        }`}
-                      >
-                        {isSelected && (
-                          <div className="absolute top-2.5 right-2.5 bg-primary-500 text-white p-0.5 rounded-full shadow-md animate-scaleIn">
-                            <Check className="w-3.5 h-3.5" />
-                          </div>
-                        )}
-                        <div className={`p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 transition-all duration-300 ${roleItem.textColor} ${roleItem.bgGlow}`}>
-                          <IconComponent className="w-5.5 h-5.5" />
-                        </div>
-                        <h4 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
-                          {roleItem.name}
-                        </h4>
-                        <p className="text-[10px] text-slate-500 leading-normal font-bold">
-                          {roleItem.description}
-                        </p>
-                      </div>
-                    );
-                  })}
+              {/* Patient Portal Notice */}
+              <div className="md:col-span-2 p-4 rounded-2xl border border-primary-500/20 bg-primary-50/40 dark:bg-primary-950/20 flex items-start space-x-3">
+                <ShieldCheck className="w-5 h-5 text-primary-600 dark:text-primary-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">Patient Portal Registration</p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 font-semibold mt-0.5">
+                    Self-registration creates a verified Patient account. Clinical &amp; hospital staff accounts are provisioned by your Hospital Administrator.
+                  </p>
                 </div>
               </div>
 

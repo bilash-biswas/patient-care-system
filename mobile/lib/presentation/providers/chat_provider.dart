@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:patient_management_app/core/services/chat_service.dart';
 import 'package:patient_management_app/domain/entities/message_entity.dart';
@@ -85,7 +86,7 @@ class ChatViewModel extends StateNotifier<ChatState> {
       fetchConversations();
       fetchDirectory(isRefresh: true);
     } catch (e) {
-      print('Failed to initialize SignalR in ChatViewModel: $e');
+      if (kDebugMode) debugPrint('Failed to initialize SignalR in ChatViewModel: $e');
     }
   }
 
@@ -259,7 +260,7 @@ class ChatViewModel extends StateNotifier<ChatState> {
         await fetchConversations();
       }
     } catch (e) {
-      print('Error sending message: $e');
+      if (kDebugMode) debugPrint('Error sending message: $e');
     }
   }
 

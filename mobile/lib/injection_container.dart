@@ -19,6 +19,7 @@ import 'package:patient_management_app/data/repositories/medical_record_reposito
 import 'package:patient_management_app/domain/repositories/appointment_repository.dart';
 import 'package:patient_management_app/domain/repositories/medical_record_repository.dart';
 import 'package:patient_management_app/data/datasources/remote/admin_remote_data_source.dart';
+import 'package:patient_management_app/data/datasources/remote/erp_api_service.dart';
 import 'package:patient_management_app/data/repositories/user_repository_impl.dart';
 import 'package:patient_management_app/domain/repositories/user_repository.dart';
 
@@ -30,6 +31,11 @@ Future<void> init() async {
   sl.registerLazySingleton(() => sharedPreferences);
   sl.registerLazySingleton(() => const FlutterSecureStorage());
   sl.registerLazySingleton(() => Dio());
+
+  // Local Storage (registered before DioClient so DioClient resolves secure token storage)
+  sl.registerLazySingleton<SharedPrefs>(
+    () => SharedPrefsImpl(sharedPreferences: sl(), secureStorage: sl()),
+  );
 
   // Core
   sl.registerLazySingleton(() => InternetConnectionChecker());
@@ -52,8 +58,8 @@ Future<void> init() async {
   sl.registerLazySingleton<AdminRemoteDataSource>(
     () => AdminRemoteDataSourceImpl(dioClient: sl()),
   );
-  sl.registerLazySingleton<SharedPrefs>(
-    () => SharedPrefsImpl(sharedPreferences: sl(), secureStorage: sl()),
+  sl.registerLazySingleton<ErpApiService>(
+    () => ErpApiService(dioClient: sl()),
   );
 
   // Repositories

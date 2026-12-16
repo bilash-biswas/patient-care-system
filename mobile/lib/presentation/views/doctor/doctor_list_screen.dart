@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -70,7 +71,7 @@ class _DoctorListScreenState extends ConsumerState<DoctorListScreen> {
         });
       }
     } catch (e) {
-      print('Error fetching doctors in DoctorListScreen: $e');
+      if (kDebugMode) debugPrint('Error fetching doctors in DoctorListScreen: $e');
     } finally {
       setState(() => _isLoading = false);
     }

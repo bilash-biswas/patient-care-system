@@ -34,4 +34,27 @@
     <PackageReference Include="Swashbuckle.AspNetCore.Filters" Version="7.0.5" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\src\BuildingBlocks\HospitalErp.SharedKernel\HospitalErp.SharedKernel.csproj" />
+    <ProjectReference Include="..\src\BuildingBlocks\HospitalErp.Security\HospitalErp.Security.csproj" />
+    <ProjectReference Include="..\src\BuildingBlocks\HospitalErp.Infrastructure\HospitalErp.Infrastructure.csproj" />
+    <ProjectReference Include="..\src\Modules\Audit\Audit.Module\Audit.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Identity\Identity.Module\Identity.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Patients\Patients.Module\Patients.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Billing\Billing.Module\Billing.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Outpatient\Outpatient.Module\Outpatient.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Clinical\Clinical.Module\Clinical.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Pharmacy\Pharmacy.Module\Pharmacy.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Laboratory\Laboratory.Module\Laboratory.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Ipd\Ipd.Module\Ipd.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Emergency\Emergency.Module\Emergency.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Radiology\Radiology.Module\Radiology.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Fhir\Fhir.Module\Fhir.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Finance\Finance.Module\Finance.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Insurance\Insurance.Module\Insurance.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Procurement\Procurement.Module\Procurement.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Assets\Assets.Module\Assets.Module.csproj" />
+    <ProjectReference Include="..\src\Modules\Hr\Hr.Module\Hr.Module.csproj" />
+  </ItemGroup>
+
 </Project>

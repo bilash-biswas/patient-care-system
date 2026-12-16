@@ -8,6 +8,7 @@ import 'package:patient_management_app/presentation/providers/user_provider.dart
 import 'package:patient_management_app/presentation/providers/notification_provider.dart';
 import 'package:patient_management_app/presentation/theme/app_colors.dart';
 import 'package:patient_management_app/presentation/theme/app_text_styles.dart';
+import 'package:patient_management_app/presentation/widgets/erp/erp_widgets.dart';
 
 class AdminHomeScreen extends ConsumerStatefulWidget {
   const AdminHomeScreen({super.key});
@@ -59,6 +60,8 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    const SizedBox(height: 20),
+                    const ErpHubLauncherCard(),
                     const SizedBox(height: 24),
                     _buildStatsRow(context, ref),
                     const SizedBox(height: 32),
@@ -459,8 +462,8 @@ class _AdminHomeScreenState extends ConsumerState<AdminHomeScreen> {
               _buildActionIcon(context, Icons.manage_accounts_outlined, 'Manage Users', () => context.go('/admin/users')),
               _buildActionIcon(context, Icons.medical_services_outlined, 'Doctor Roster', () => context.go('/doctors')),
               _buildActionIcon(context, Icons.healing_outlined, 'Nurse Roster', () => context.go('/nurses')),
-              _buildActionIcon(context, Icons.settings_outlined, 'Settings', () {}),
-              _buildActionIcon(context, Icons.analytics_outlined, 'Logs', () {}),
+              _buildActionIcon(context, Icons.local_hospital_outlined, 'ERP Hub', () => context.push('/erp')),
+              _buildActionIcon(context, Icons.receipt_long_outlined, 'ERP Billing', () => context.push('/erp/billing')),
             ],
           ),
         ),

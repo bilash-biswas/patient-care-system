@@ -7,6 +7,7 @@ import 'package:patient_management_app/presentation/providers/appointment_provid
 import 'package:patient_management_app/presentation/providers/notification_provider.dart';
 import 'package:patient_management_app/presentation/theme/app_colors.dart';
 import 'package:patient_management_app/presentation/theme/app_text_styles.dart';
+import 'package:patient_management_app/presentation/widgets/erp/erp_widgets.dart';
 
 class PatientHomeScreen extends ConsumerWidget {
   const PatientHomeScreen({super.key});
@@ -32,6 +33,8 @@ class PatientHomeScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const SizedBox(height: 20),
+                  const ErpHubLauncherCard(),
                   const SizedBox(height: 24),
                   _buildStatsRow(context),
                   const SizedBox(height: 32),
@@ -412,7 +415,9 @@ class PatientHomeScreen extends ConsumerWidget {
             children: [
               _buildActionIcon(context, Icons.calendar_month_outlined, 'Schedule Visit', () => context.go('/appointments')),
               _buildActionIcon(context, Icons.medical_services_outlined, 'Doctor Roster', () => context.go('/doctors')),
-              _buildActionIcon(context, Icons.description_outlined, 'Generate Reports', () {}),
+              _buildActionIcon(context, Icons.confirmation_number_outlined, 'OPD Queue', () => context.push('/erp/opd')),
+              _buildActionIcon(context, Icons.receipt_long_outlined, 'My Invoices', () => context.push('/erp/billing')),
+              _buildActionIcon(context, Icons.biotech_outlined, 'Lab Reports', () => context.push('/erp/laboratory')),
             ],
           ),
         ),

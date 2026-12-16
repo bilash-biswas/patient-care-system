@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -67,7 +68,7 @@ class _NurseListScreenState extends ConsumerState<NurseListScreen> {
         });
       }
     } catch (e) {
-      print('Error fetching nurses in NurseListScreen: $e');
+      if (kDebugMode) debugPrint('Error fetching nurses in NurseListScreen: $e');
     } finally {
       setState(() => _isLoading = false);
     }

@@ -4,7 +4,21 @@ export interface User {
   username: string;
   firstName: string;
   lastName: string;
-  role: 'Admin' | 'Doctor' | 'Nurse' | 'Patient';
+  role:
+    | 'Admin'
+    | 'SuperAdmin'
+    | 'BranchAdmin'
+    | 'Doctor'
+    | 'Nurse'
+    | 'Patient'
+    | 'Receptionist'
+    | 'Pharmacist'
+    | 'LabTechnician'
+    | 'Pathologist'
+    | 'BillingCashier'
+    | 'BillingSupervisor'
+    | 'Storekeeper'
+    | (string & {});
   isActive: boolean;
 }
 
@@ -61,8 +75,10 @@ export interface Prescription {
   medicationName: string;
   dosage: string;
   frequency: string;
+  durationDays?: number;
   duration: string;
   instructions?: string;
+  status?: string;
   createdAt: string;
 }
 
@@ -70,8 +86,9 @@ export interface RefillRequest {
   id: string;
   prescriptionId: string;
   patientId: string;
-  status: 'Pending' | 'Approved' | 'Rejected';
+  status: 'Pending' | 'Approved' | 'Denied';
   requestDate: string;
+  processedDate?: string;
 }
 
 export interface Invoice {

@@ -17,13 +17,14 @@ namespace PatientManagementSystem.Services
             Guid requestUserId,
             string requestUserRole,
             int page,
-            int pageSize);
+            int pageSize,
+            string? search = null);
 
         Task<MedicalRecord?> GetMedicalRecordByIdAsync(Guid id, Guid requestUserId, string requestUserRole);
 
         Task<MedicalRecord> CreateMedicalRecordAsync(CreateMedicalRecordDto createMedicalRecordDto, Guid requestUserId);
 
-        Task<MedicalRecord?> UpdateMedicalRecordAsync(Guid id, CreateMedicalRecordDto updateMedicalRecordDto, Guid requestUserId, string requestUserRole);
+        Task<MedicalRecord?> UpdateMedicalRecordAsync(Guid id, UpdateMedicalRecordDto updateMedicalRecordDto, Guid requestUserId, string requestUserRole);
 
         Task<bool> DeleteMedicalRecordAsync(Guid id);
     }

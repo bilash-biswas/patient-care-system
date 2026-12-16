@@ -1,13 +1,18 @@
+import 'dart:math';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:patient_management_app/core/constants/api_constants.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:patient_management_app/data/datasources/local/shared_prefs.dart';
+import 'package:patient_management_app/injection_container.dart';
 import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 
 class DioClient {
   static DioClient? _instance;
   late final Dio _dio;
-  
+  final FlutterSecureStorage _fallbackSecureStorage = const FlutterSecureStorage();
+  bool _isRefreshing = false;
+
   DioClient._internal() {
     _dio = Dio(BaseOptions(
       baseUrl: ApiConstants.baseUrl,
@@ -17,70 +22,134 @@ class DioClient {
       contentType: 'application/json',
       responseType: ResponseType.json,
     ));
-    
+
     _setupInterceptors();
   }
-  
+
   factory DioClient() {
     _instance ??= DioClient._internal();
     return _instance!;
   }
-  
+
+  /// Creates an isolated [DioClient] backed by a custom [Dio] instance for tests.
+  DioClient.forTesting(Dio dio) : _dio = dio;
+
+  static final Random _rand = Random();
+
+  static String newIdempotencyKey(String prefix) {
+    final ts = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+    final r1 = _rand.nextInt(1 << 30).toRadixString(36);
+    final r2 = _rand.nextInt(1 << 30).toRadixString(36);
+    return '$prefix-$ts-$r1$r2'.toUpperCase();
+  }
+
+  Future<String?> _readSecure(String key) async {
+    if (sl.isRegistered<SharedPrefs>()) {
+      return await sl<SharedPrefs>().getString(key);
+    }
+    return await _fallbackSecureStorage.read(key: key);
+  }
+
+  Future<void> _writeSecure(String key, String value) async {
+    if (sl.isRegistered<SharedPrefs>()) {
+      await sl<SharedPrefs>().setString(key, value);
+    } else {
+      await _fallbackSecureStorage.write(key: key, value: value);
+    }
+  }
+
+  Future<void> _clearTokens() async {
+    if (sl.isRegistered<SharedPrefs>()) {
+      await sl<SharedPrefs>().remove('token');
+      await sl<SharedPrefs>().remove('refreshToken');
+    } else {
+      await _fallbackSecureStorage.delete(key: 'token');
+      await _fallbackSecureStorage.delete(key: 'refreshToken');
+    }
+  }
+
   void _setupInterceptors() {
-    // Request interceptor
+    // Request, Auth & Refresh Interceptor
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
-          print('📤 REQUEST: ${options.method} ${options.baseUrl}${options.path}');
-          print('📤 DATA: ${options.data}');
-          
-          final prefs = await SharedPreferences.getInstance();
-          final token = prefs.getString('token');
-          
-          if (token != null) {
+          final token = await _readSecure('token');
+          if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
           }
-          
+          final activeBranchId = await _readSecure('activeBranchId');
+          if (activeBranchId != null && activeBranchId.isNotEmpty) {
+            options.headers['X-Branch-Id'] = activeBranchId;
+          }
           return handler.next(options);
         },
-        onResponse: (response, handler) {
-          print('📥 RESPONSE: ${response.statusCode} ${response.requestOptions.path}');
-          print('📥 DATA: ${response.data}');
-          return handler.next(response);
-        },
         onError: (error, handler) async {
-          print('❌ ERROR: ${error.message}');
-          print('❌ TYPE: ${error.type}');
-          print('❌ RESPONSE: ${error.response?.data}');
-          
-          if (error.response?.statusCode == 401) {
-            final prefs = await SharedPreferences.getInstance();
-            await prefs.remove('token');
-            await prefs.remove('refreshToken');
+          final requestOptions = error.requestOptions;
+          final isAuthEndpoint = requestOptions.path.toLowerCase().contains('/auth/');
+
+          if (error.response?.statusCode == 401 &&
+              !isAuthEndpoint &&
+              requestOptions.extra['_retried'] != true &&
+              !_isRefreshing) {
+            final currentToken = await _readSecure('token');
+            final currentRefreshToken = await _readSecure('refreshToken');
+
+            if (currentToken != null && currentRefreshToken != null) {
+              _isRefreshing = true;
+              try {
+                final refreshDio = Dio(BaseOptions(
+                  baseUrl: ApiConstants.baseUrl,
+                  contentType: 'application/json',
+                ));
+                final refreshRes = await refreshDio.post(
+                  ApiConstants.refreshToken,
+                  data: {
+                    'token': currentToken,
+                    'refreshToken': currentRefreshToken,
+                  },
+                );
+                final data = refreshRes.data?['data'];
+                if (data != null && data['token'] != null && data['refreshToken'] != null) {
+                  await _writeSecure('token', data['token'] as String);
+                  await _writeSecure('refreshToken', data['refreshToken'] as String);
+
+                  requestOptions.headers['Authorization'] = 'Bearer ${data['token']}';
+                  requestOptions.extra['_retried'] = true;
+                  final retryResponse = await _dio.fetch(requestOptions);
+                  return handler.resolve(retryResponse);
+                }
+              } catch (_) {
+                await _clearTokens();
+              } finally {
+                _isRefreshing = false;
+              }
+            } else {
+              await _clearTokens();
+            }
           }
           return handler.next(error);
         },
       ),
     );
-    
-    // Add logger in debug mode
+
+    // Add logger strictly in debug builds only (never log credentials/PHI in release)
     if (kDebugMode) {
       _dio.interceptors.add(
         PrettyDioLogger(
-          requestHeader: true,
-          requestBody: true,
-          responseBody: true,
+          requestHeader: false,
+          requestBody: false,
+          responseBody: false,
           responseHeader: false,
           error: true,
-          compact: false,
+          compact: true,
           maxWidth: 120,
         ),
       );
     }
   }
-  
+
   Dio get dio => _dio;
-  
+
   Future<Response> get(
     String path, {
     Map<String, dynamic>? queryParameters,
@@ -96,7 +165,7 @@ class DioClient {
       throw _handleError(e);
     }
   }
-  
+
   Future<Response> post(
     String path, {
     dynamic data,
@@ -104,23 +173,13 @@ class DioClient {
     Options? options,
   }) async {
     try {
-      print('🌐 POST to: ${_dio.options.baseUrl}$path');
-      print('📦 Data: $data');
-      
-      final response = await _dio.post(
+      return await _dio.post(
         path,
         data: data,
         queryParameters: queryParameters,
         options: options,
       );
-      
-      print('✅ Response: ${response.statusCode}');
-      return response;
     } on DioException catch (e) {
-      print('❌ DioException: ${e.type} - ${e.message}');
-      if (e.response != null) {
-        print('❌ Response data: ${e.response?.data}');
-      }
       throw _handleError(e);
     }
   }

@@ -10,9 +10,10 @@ namespace PatientManagementSystem.Services
     public interface IAuthService
     {
         Task<AuthResponseDto> Register(RegisterDto registerDto, string ipAddress);
+        Task<AuthResponseDto> ProvisionStaffAsync(ProvisionStaffDto staffDto, string ipAddress);
         Task<AuthResponseDto> Login(LoginDto loginDto, string ipAddress);
         Task<AuthResponseDto> RefreshToken(string token, string refreshToken, string ipAddress);
-        Task<bool> RevokeToken(string token, string ipAddress);
+        Task<bool> RevokeToken(string token, string ipAddress, string? refreshToken = null);
         Task<User?> GetUserById(Guid userId);
         Task<IEnumerable<User>> GetAllUsers(string? role = null);
     }
@@ -34,45 +35,48 @@ namespace PatientManagementSystem.Services
 
         public async Task<AuthResponseDto> Register(RegisterDto registerDto, string ipAddress)
         {
-            if (await _context.Users.AnyAsync(u => u.Email == registerDto.Email))
+            var normalizedEmail = registerDto.Email.Trim().ToLowerInvariant();
+            var normalizedUsername = registerDto.Username.Trim();
+            var normalizedUsernameLower = normalizedUsername.ToLowerInvariant();
+
+            if (await _context.Users.AnyAsync(u => u.Email.ToLower() == normalizedEmail))
                 throw new ApplicationException("Email is already registered");
 
-            if (await _context.Users.AnyAsync(u => u.Username == registerDto.Username))
+            if (await _context.Users.AnyAsync(u => u.Username.ToLower() == normalizedUsernameLower))
                 throw new ApplicationException("Username is already taken");
 
-            var validRoles = new[] { "Admin", "Doctor", "Nurse", "Patient" };
-
-            if (!validRoles.Contains(registerDto.Role))
-                throw new ApplicationException("Invalid Role");
+            // Security: Public self-registration is strictly restricted to Patient accounts.
+            if (!string.IsNullOrWhiteSpace(registerDto.Role) &&
+                !registerDto.Role.Equals("Patient", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ApplicationException("Public registration is restricted to Patient accounts.");
+            }
 
             var user = new User
             {
-                Email = registerDto.Email,
-                Username = registerDto.Username,
+                Email = normalizedEmail,
+                Username = normalizedUsername,
                 PasswordHash = BCrypt.Net.BCrypt.HashPassword(registerDto.Password),
-                FirstName = registerDto.FirstName,
-                LastName = registerDto.LastName,
-                PhoneNumber = registerDto.PhoneNumber,
-                Role = registerDto.Role,
+                FirstName = registerDto.FirstName.Trim(),
+                LastName = registerDto.LastName.Trim(),
+                PhoneNumber = registerDto.PhoneNumber?.Trim(),
+                Role = "Patient",
                 IsActive = true
             };
 
             _context.Users.Add(user);
 
-            if (user.Role == "Patient")
+            var patient = new Patient
             {
-                var patient = new Patient
-                {
-                    User = user,
-                    FirstName = user.FirstName,
-                    LastName = user.LastName,
-                    Gender = "Not Specified",
-                    DateOfBirth = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-                    Phone = user.PhoneNumber,
-                    CreatedAt = DateTime.UtcNow
-                };
-                _context.Patients.Add(patient);
-            }
+                User = user,
+                FirstName = user.FirstName,
+                LastName = user.LastName,
+                Gender = "Not Specified",
+                DateOfBirth = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                Phone = user.PhoneNumber,
+                CreatedAt = DateTime.UtcNow
+            };
+            _context.Patients.Add(patient);
 
             var token = _jwtHelper.GenerateToken(user);
             var refreshToken = _jwtHelper.GenerateRefreshToken(ipAddress);
@@ -83,6 +87,40 @@ namespace PatientManagementSystem.Services
 
             await _context.SaveChangesAsync();
 
+            return BuildAuthResponse(user, token, refreshToken);
+        }
+
+        public async Task<AuthResponseDto> ProvisionStaffAsync(ProvisionStaffDto staffDto, string ipAddress)
+        {
+            var normalizedEmail = staffDto.Email.Trim().ToLowerInvariant();
+            var normalizedUsername = staffDto.Username.Trim();
+            var normalizedUsernameLower = normalizedUsername.ToLowerInvariant();
+
+            if (await _context.Users.AnyAsync(u => u.Email.ToLower() == normalizedEmail))
+                throw new ApplicationException("Email is already registered");
+
+            if (await _context.Users.AnyAsync(u => u.Username.ToLower() == normalizedUsernameLower))
+                throw new ApplicationException("Username is already taken");
+
+            var allowedStaffRoles = new[] { "Admin", "Doctor", "Nurse" };
+            if (!allowedStaffRoles.Contains(staffDto.Role))
+                throw new ApplicationException("Invalid Staff Role");
+
+            var user = new User
+            {
+                Email = normalizedEmail,
+                Username = normalizedUsername,
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword(staffDto.Password),
+                FirstName = staffDto.FirstName.Trim(),
+                LastName = staffDto.LastName.Trim(),
+                PhoneNumber = staffDto.PhoneNumber?.Trim(),
+                Role = staffDto.Role,
+                IsActive = true
+            };
+
+            _context.Users.Add(user);
+            await _context.SaveChangesAsync();
+
             return new AuthResponseDto
             {
                 Id = user.Id,
@@ -91,10 +129,6 @@ namespace PatientManagementSystem.Services
                 FirstName = user.FirstName,
                 LastName = user.LastName,
                 Role = user.Role,
-                Token = token,
-                TokenExpires = DateTime.UtcNow.AddMinutes(_jwtSettings.TokenExpirationInMinutes),
-                RefreshToken = refreshToken.Token,
-                RefreshTokenExpires = refreshToken.Expires,
                 IsActive = user.IsActive,
                 CreatedAt = user.CreatedAt,
                 UpdatedAt = user.UpdatedAt
@@ -103,9 +137,9 @@ namespace PatientManagementSystem.Services
 
         public async Task<AuthResponseDto> Login(LoginDto loginDto, string ipAddress)
         {
+            var normalizedEmail = loginDto.Email.Trim().ToLowerInvariant();
             var user = await _context.Users
-                .Include(u => u.RefreshTokens)
-                .FirstOrDefaultAsync(u => u.Email.ToLower() == loginDto.Email.ToLower());
+                .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
 
             if (user == null || !BCrypt.Net.BCrypt.Verify(loginDto.Password, user.PasswordHash))
                 throw new ApplicationException("Invalid email or password");
@@ -118,28 +152,13 @@ namespace PatientManagementSystem.Services
 
             refreshToken.UserId = user.Id;
             _context.RefreshTokens.Add(refreshToken);
-            
+
             user.LastLogin = DateTime.UtcNow;
             _context.Entry(user).Property(u => u.LastLogin).IsModified = true;
 
             await _context.SaveChangesAsync();
 
-            return new AuthResponseDto
-            {
-                Id = user.Id,
-                Email = user.Email,
-                Username = user.Username,
-                FirstName = user.FirstName,
-                LastName = user.LastName,
-                Role = user.Role,
-                Token = token,
-                TokenExpires = DateTime.UtcNow.AddMinutes(_jwtSettings.TokenExpirationInMinutes),
-                RefreshToken = refreshToken.Token,
-                RefreshTokenExpires = refreshToken.Expires,
-                IsActive = user.IsActive,
-                CreatedAt = user.CreatedAt,
-                UpdatedAt = user.UpdatedAt
-            };
+            return BuildAuthResponse(user, token, refreshToken);
         }
 
         public async Task<AuthResponseDto> RefreshToken(string token, string refreshToken, string ipAddress)
@@ -161,7 +180,6 @@ namespace PatientManagementSystem.Services
 
             var oldRefreshToken = user.RefreshTokens.FirstOrDefault(rt => rt.Token == refreshToken);
 
-
             if (oldRefreshToken == null || !oldRefreshToken.IsActive)
                 throw new ApplicationException("Refresh token is invalid or already used");
 
@@ -180,25 +198,10 @@ namespace PatientManagementSystem.Services
 
             var newToken = _jwtHelper.GenerateToken(user);
 
-            return new AuthResponseDto
-            {
-                Id = user.Id,
-                Email = user.Email,
-                Username = user.Username,
-                FirstName = user.FirstName,
-                LastName = user.LastName,
-                Role = user.Role,
-                Token = newToken,
-                TokenExpires = DateTime.UtcNow.AddMinutes(_jwtSettings.TokenExpirationInMinutes),
-                RefreshToken = newRefreshToken.Token,
-                RefreshTokenExpires = newRefreshToken.Expires,
-                IsActive = user.IsActive,
-                CreatedAt = user.CreatedAt,
-                UpdatedAt = user.UpdatedAt
-            };
+            return BuildAuthResponse(user, newToken, newRefreshToken);
         }
 
-        public async Task<bool> RevokeToken(string token, string ipAddress)
+        public async Task<bool> RevokeToken(string token, string ipAddress, string? refreshToken = null)
         {
             var principal = _jwtHelper.GetPrincipalFromExpiredToken(token);
             if (principal == null) return false;
@@ -213,12 +216,27 @@ namespace PatientManagementSystem.Services
 
             if (user == null) return false;
 
-            var refreshToken = user.RefreshTokens.FirstOrDefault(rt => rt.IsActive);
-            if (refreshToken == null) return false;
+            if (!string.IsNullOrWhiteSpace(refreshToken))
+            {
+                var target = user.RefreshTokens.FirstOrDefault(rt => rt.Token == refreshToken && rt.IsActive);
+                if (target == null) return false;
 
-            refreshToken.Revoked = DateTime.UtcNow;
-            refreshToken.RevokedByIp = ipAddress;
-            refreshToken.ReasonRevoked = "Revoked without replacement";
+                target.Revoked = DateTime.UtcNow;
+                target.RevokedByIp = ipAddress;
+                target.ReasonRevoked = "Revoked without replacement";
+            }
+            else
+            {
+                var activeTokens = user.RefreshTokens.Where(rt => rt.IsActive).ToList();
+                if (activeTokens.Count == 0) return false;
+
+                foreach (var activeToken in activeTokens)
+                {
+                    activeToken.Revoked = DateTime.UtcNow;
+                    activeToken.RevokedByIp = ipAddress;
+                    activeToken.ReasonRevoked = "Revoked without replacement";
+                }
+            }
 
             await _context.SaveChangesAsync();
 
@@ -232,7 +250,7 @@ namespace PatientManagementSystem.Services
 
         public async Task<IEnumerable<User>> GetAllUsers(string? role = null)
         {
-            var usersQuery = _context.Users.AsQueryable();
+            var usersQuery = _context.Users.AsNoTracking().AsQueryable();
             
             if (!string.IsNullOrEmpty(role))
             {
@@ -240,6 +258,26 @@ namespace PatientManagementSystem.Services
             }
 
             return await usersQuery.ToListAsync();
+        }
+
+        private AuthResponseDto BuildAuthResponse(User user, string token, RefreshToken refreshToken)
+        {
+            return new AuthResponseDto
+            {
+                Id = user.Id,
+                Email = user.Email,
+                Username = user.Username,
+                FirstName = user.FirstName,
+                LastName = user.LastName,
+                Role = user.Role,
+                Token = token,
+                TokenExpires = DateTime.UtcNow.AddMinutes(_jwtSettings.TokenExpirationInMinutes),
+                RefreshToken = refreshToken.Token,
+                RefreshTokenExpires = refreshToken.Expires,
+                IsActive = user.IsActive,
+                CreatedAt = user.CreatedAt,
+                UpdatedAt = user.UpdatedAt
+            };
         }
     }
 }

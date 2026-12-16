@@ -110,11 +110,16 @@ namespace PatientManagementSystem.Tests.Services
 
             // Assert
             Assert.NotNull(result);
-            Assert.Equal("Scheduled", result.Status);
+            Assert.Equal("PendingPayment", result.Status);
             Assert.Equal(patient.Id, result.PatientId);
 
             var dbAppointment = await context.Appointments.FindAsync(result.Id);
             Assert.NotNull(dbAppointment);
+
+            var dbInvoice = await context.Invoices.FirstOrDefaultAsync(i => i.AppointmentId == result.Id);
+            Assert.NotNull(dbInvoice);
+            Assert.Equal("Unpaid", dbInvoice.Status);
+            Assert.Equal(50.00m, dbInvoice.Amount);
         }
 
         [Fact]
@@ -280,6 +285,40 @@ namespace PatientManagementSystem.Tests.Services
             // Assert
             Assert.NotNull(result);
             Assert.Equal("Completed", result.Status);
+        }
+
+        [Fact]
+        public async Task UpdateAppointmentStatusAsync_PatientAttemptsBypassPendingPayment_ThrowsUnauthorizedAccessException()
+        {
+            using var context = GetDbContext();
+            var doctorId = Guid.NewGuid();
+            var patientUserId = Guid.NewGuid();
+
+            var doctor = new User { Id = doctorId, FirstName = "Jane", LastName = "Smith", Role = "Doctor" };
+            var patient = new Patient { Id = Guid.NewGuid(), UserId = patientUserId, FirstName = "John", LastName = "Doe" };
+            context.Users.Add(doctor);
+            context.Patients.Add(patient);
+
+            var appointment = new Appointment
+            {
+                Id = Guid.NewGuid(),
+                DoctorId = doctorId,
+                Doctor = doctor,
+                PatientId = patient.Id,
+                Patient = patient,
+                Status = "PendingPayment"
+            };
+            context.Appointments.Add(appointment);
+            await context.SaveChangesAsync();
+
+            var service = new AppointmentService(context, _mapper);
+
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                service.UpdateAppointmentStatusAsync(appointment.Id, "Scheduled", patientUserId, "Patient"));
+
+            var cancelled = await service.UpdateAppointmentStatusAsync(appointment.Id, "Cancelled", patientUserId, "Patient");
+            Assert.NotNull(cancelled);
+            Assert.Equal("Cancelled", cancelled.Status);
         }
 
         [Fact]

@@ -1,13 +1,28 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace PatientManagementSystem.DTOs
 {
     public class CreateAppointmentDto
     {
         public Guid PatientId { get; set; }
+
+        [Required]
         public Guid DoctorId { get; set; }
+
+        [Required]
+        [MaxLength(500)]
         public string Reason { get; set; } = string.Empty;
+
+        [Required]
         public DateTime AppointmentDate { get; set; }
+
+        [Required]
         public TimeSpan StartTime { get; set; }
+
+        [Required]
         public TimeSpan EndTime { get; set; }
+
+        [MaxLength(500)]
         public string? Notes { get; set; }
     }
 

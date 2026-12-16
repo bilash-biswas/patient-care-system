@@ -149,24 +149,74 @@ namespace PatientManagementSystem.Tests.Services
         }
 
         [Fact]
-        public async Task Register_InvalidRole_ThrowsApplicationException()
+        public async Task Register_DuplicateEmailCaseInsensitive_ThrowsApplicationException()
+        {
+            using var context = GetDbContext();
+            context.Users.Add(new User
+            {
+                Id = Guid.NewGuid(),
+                Email = "duplicate@example.com",
+                Username = "uniqueuser",
+                PasswordHash = "hash"
+            });
+            await context.SaveChangesAsync();
+
+            var service = new AuthService(context, _mockJwtHelper.Object, _mockLogger.Object, _jwtSettings);
+            var registerDto = new RegisterDto
+            {
+                Email = "DUPLICATE@Example.com",
+                Username = "newuser",
+                Password = "Password123!",
+                FirstName = "New",
+                LastName = "User",
+                Role = "Patient"
+            };
+
+            var ex = await Assert.ThrowsAsync<ApplicationException>(() => service.Register(registerDto, "127.0.0.1"));
+            Assert.Equal("Email is already registered", ex.Message);
+        }
+
+        [Fact]
+        public async Task Register_NonPatientRole_ThrowsApplicationException()
         {
             // Arrange
             using var context = GetDbContext();
             var service = new AuthService(context, _mockJwtHelper.Object, _mockLogger.Object, _jwtSettings);
             var registerDto = new RegisterDto
             {
-                Email = "new@example.com",
-                Username = "newuser",
+                Email = "attacker@example.com",
+                Username = "attacker",
                 Password = "Password123!",
-                FirstName = "New",
-                LastName = "User",
-                Role = "SuperAdmin" // Invalid role
+                FirstName = "Bad",
+                LastName = "Actor",
+                Role = "Admin" // Privilege escalation attempt must be blocked
             };
 
             // Act & Assert
             var ex = await Assert.ThrowsAsync<ApplicationException>(() => service.Register(registerDto, "127.0.0.1"));
-            Assert.Equal("Invalid Role", ex.Message);
+            Assert.Equal("Public registration is restricted to Patient accounts.", ex.Message);
+        }
+
+        [Fact]
+        public async Task ProvisionStaffAsync_ValidDoctor_CreatesStaffAccount()
+        {
+            using var context = GetDbContext();
+            var service = new AuthService(context, _mockJwtHelper.Object, _mockLogger.Object, _jwtSettings);
+            var dto = new ProvisionStaffDto
+            {
+                Email = "dr.house@hospital.com",
+                Username = "dr.house",
+                Password = "StrongPassword123!",
+                FirstName = "Gregory",
+                LastName = "House",
+                Role = "Doctor"
+            };
+
+            var result = await service.ProvisionStaffAsync(dto, "127.0.0.1");
+
+            Assert.Equal("Doctor", result.Role);
+            Assert.Equal("dr.house@hospital.com", result.Email);
+            Assert.True(await context.Users.AnyAsync(u => u.Email == "dr.house@hospital.com" && u.Role == "Doctor"));
         }
 
         [Fact]

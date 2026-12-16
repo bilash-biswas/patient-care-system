@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-
+import { patientApi } from '@/core/api';
 import { Button } from './Button';
 import { X, User, Calendar, MapPin, Phone, Droplets } from 'lucide-react';
 
@@ -27,11 +27,11 @@ export const AddPatientModal = ({ isOpen, onClose, onSuccess }: AddPatientModalP
     e.preventDefault();
     setIsSubmitting(true);
     try {
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      await patientApi.create(formData);
       onSuccess();
       onClose();
-    } catch (err) {
-      alert('Failed to add patient');
+    } catch (err: any) {
+      alert(err?.response?.data?.message || 'Failed to add patient');
     } finally {
       setIsSubmitting(false);
     }

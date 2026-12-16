@@ -30,9 +30,14 @@ namespace PatientManagementSystem.Services
             Guid requestUserId,
             string requestUserRole,
             int page,
-            int pageSize)
+            int pageSize,
+            string? search = null)
         {
+            page = Math.Max(1, page);
+            pageSize = Math.Clamp(pageSize, 1, 100);
+
             var query = _context.MedicalRecords
+                .AsNoTracking()
                 .Include(m => m.Patient)
                 .Include(m => m.Doctor)
                 .AsQueryable();
@@ -60,6 +65,17 @@ namespace PatientManagementSystem.Services
 
             if (!string.IsNullOrEmpty(recordType))
                 query = query.Where(m => m.RecordType == recordType);
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var lowerSearch = search.Trim().ToLower();
+                query = query.Where(m =>
+                    m.Diagnosis.ToLower().Contains(lowerSearch) ||
+                    m.Symptoms.ToLower().Contains(lowerSearch) ||
+                    m.Treatment.ToLower().Contains(lowerSearch) ||
+                    m.Patient.FirstName.ToLower().Contains(lowerSearch) ||
+                    m.Patient.LastName.ToLower().Contains(lowerSearch));
+            }
 
             var totalCount = await query.CountAsync();
             var medicalRecords = await query
@@ -114,6 +130,11 @@ namespace PatientManagementSystem.Services
             }
 
             var medicalRecord = _mapper.Map<MedicalRecord>(createMedicalRecordDto);
+            medicalRecord.VisitDate = DateTime.SpecifyKind(medicalRecord.VisitDate, DateTimeKind.Utc);
+            if (medicalRecord.NextVisitDate.HasValue)
+            {
+                medicalRecord.NextVisitDate = DateTime.SpecifyKind(medicalRecord.NextVisitDate.Value, DateTimeKind.Utc);
+            }
             medicalRecord.CreatedAt = DateTime.UtcNow;
 
             _context.MedicalRecords.Add(medicalRecord);
@@ -126,7 +147,7 @@ namespace PatientManagementSystem.Services
                 .FirstAsync(m => m.Id == medicalRecord.Id);
         }
 
-        public async Task<MedicalRecord?> UpdateMedicalRecordAsync(Guid id, CreateMedicalRecordDto updateMedicalRecordDto, Guid requestUserId, string requestUserRole)
+        public async Task<MedicalRecord?> UpdateMedicalRecordAsync(Guid id, UpdateMedicalRecordDto updateMedicalRecordDto, Guid requestUserId, string requestUserRole)
         {
             var medicalRecord = await _context.MedicalRecords
                 .Include(m => m.Patient)
@@ -138,6 +159,7 @@ namespace PatientManagementSystem.Services
             if (requestUserRole == "Doctor" && medicalRecord.DoctorId != requestUserId)
                 throw new UnauthorizedAccessException("You are not authorized to update this medical record.");
 
+            // Only update clinical fields — PatientId and DoctorId are immutable after creation
             _mapper.Map(updateMedicalRecordDto, medicalRecord);
             medicalRecord.UpdatedAt = DateTime.UtcNow;
 

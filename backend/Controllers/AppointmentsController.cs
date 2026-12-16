@@ -47,6 +47,9 @@ namespace PatientManagementSystem.Controllers
         {
             try
             {
+                page = Math.Max(1, page);
+                pageSize = Math.Clamp(pageSize, 1, 100);
+
                 var userRole = User.FindFirst(ClaimTypes.Role)?.Value ?? string.Empty;
                 var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 
@@ -212,12 +215,18 @@ namespace PatientManagementSystem.Controllers
         }
 
         [HttpGet("{id}/calendar")]
-        [AllowAnonymous]
+        [Authorize]
         public async Task<IActionResult> DownloadCalendarInvite(Guid id)
         {
             try
             {
-                var appointment = await _appointmentService.GetAppointmentByIdAsync(id, Guid.Empty, "Admin");
+                var userRole = User.FindFirst(ClaimTypes.Role)?.Value ?? string.Empty;
+                var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+                if (string.IsNullOrEmpty(userIdClaim) || !Guid.TryParse(userIdClaim, out var userId))
+                    return Unauthorized(new { success = false, message = "User ID not found" });
+
+                var appointment = await _appointmentService.GetAppointmentByIdAsync(id, userId, userRole);
 
                 if (appointment == null) return NotFound();
 
@@ -238,6 +247,11 @@ namespace PatientManagementSystem.Controllers
 
                 var bytes = System.Text.Encoding.UTF8.GetBytes(serializedCalendar);
                 return File(bytes, "text/calendar", "appointment.ics");
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogWarning(ex, "Unauthorized attempt to download calendar invite for ID {AppointmentId}", id);
+                return Forbid();
             }
             catch (Exception ex)
             {

@@ -954,10 +954,11 @@ class _CreateMedicalRecordDialogState
                   height: 56,
                   child: ElevatedButton(
                     onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
                       await _createMedicalRecord();
                       final error = ref.read(medicalRecordErrorProvider);
                       if (error != null && mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger.showSnackBar(
                           SnackBar(
                             content: Text(error),
                             backgroundColor: AppColors.error,

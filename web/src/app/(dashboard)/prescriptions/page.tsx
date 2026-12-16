@@ -14,13 +14,18 @@ export default function PrescriptionsPage() {
 
   useEffect(() => {
     if (user?.id) {
-      dispatch(fetchPrescriptions({ patientId: user.id }));
+      // Backend resolves authenticated Patient or Staff scope from JWT automatically
+      dispatch(fetchPrescriptions({}));
     }
   }, [dispatch, user]);
 
-  const handleRefillRequest = (id: string) => {
-    dispatch(requestRefill(id));
-    alert('Refill request sent!');
+  const handleRefillRequest = async (id: string) => {
+    try {
+      await dispatch(requestRefill(id)).unwrap();
+      alert('Refill request submitted successfully.');
+    } catch (err: any) {
+      alert(err?.message || 'Unable to submit refill request.');
+    }
   };
 
   return (

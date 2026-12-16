@@ -20,10 +20,11 @@ namespace PatientManagementSystem.Models
         [ForeignKey("AppointmentId")]
         public virtual Appointment? Appointment { get; set; }
 
+        [Column(TypeName = "decimal(18,2)")]
         public decimal Amount { get; set; }
         public string Currency { get; set; } = "usd";
         
-        public string Status { get; set; } = "Pending"; // Pending, Paid, Cancelled
+        public string Status { get; set; } = "Unpaid"; // Unpaid, Paid, Cancelled
         
         public string? StripePaymentIntentId { get; set; }
 

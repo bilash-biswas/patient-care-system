@@ -13,50 +13,58 @@ export default function BillingPage() {
   const { invoices, isLoading } = useAppSelector((state) => state.billing);
   const { user } = useAppSelector((state) => state.auth);
   const [selectedInvoice, setSelectedInvoice] = useState<any | null>(null);
-  const [cardNumber, setCardNumber] = useState('');
-  const [cardExpiry, setCardExpiry] = useState('');
-  const [cardCvv, setCardCvv] = useState('');
-  const [cardName, setCardName] = useState('');
-  const [isSuccess, setIsSuccess] = useState(false);
+  const [paymentMessage, setPaymentMessage] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
   const [isPaying, setIsPaying] = useState<string | null>(null);
+
+  const isAdmin = user?.role === 'Admin';
 
   useEffect(() => {
     if (user?.id) {
-      dispatch(fetchInvoices({ patientId: user.id }));
+      // Admin sees all clinic invoices; Patient sees own invoices resolved securely by JWT
+      dispatch(fetchInvoices({}));
     }
   }, [dispatch, user]);
 
   const handlePayClick = (invoice: any) => {
     setSelectedInvoice(invoice);
-    setCardNumber('');
-    setCardExpiry('');
-    setCardCvv('');
-    setCardName(user?.firstName ? `${user.firstName} ${user.lastName || ''}` : '');
-    setIsSuccess(false);
+    setPaymentMessage(null);
+    setPaymentError(null);
   };
 
-  const handlePaymentSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleStripeCheckout = async () => {
     if (!selectedInvoice) return;
     setIsPaying(selectedInvoice.id);
+    setPaymentError(null);
     try {
-      // Simulate checking/verification delay
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      
-      await api.post(`/billing/invoices/${selectedInvoice.id}/pay`);
-      
-      setIsSuccess(true);
-      
-      // Delay to show confirmation screen
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      
-      if (user?.id) {
-        dispatch(fetchInvoices({ patientId: user.id }));
+      const res = await api.post(`/billing/invoices/${selectedInvoice.id}/pay`);
+      const clientSecret = res.data?.data?.clientSecret;
+      if (clientSecret) {
+        setPaymentMessage(
+          'PaymentIntent created securely via Stripe. Invoice settlement is confirmed automatically once Stripe webhook verification succeeds.'
+        );
       }
-      setSelectedInvoice(null);
-      setIsSuccess(false);
-    } catch (err) {
-      console.error('Error paying invoice:', err);
+      dispatch(fetchInvoices({}));
+    } catch (err: any) {
+      setPaymentError(
+        err.response?.data?.message ||
+          'Online Stripe checkout is unavailable right now. Please contact front-desk billing.'
+      );
+    } finally {
+      setIsPaying(null);
+    }
+  };
+
+  const handleAdminMarkPaid = async () => {
+    if (!selectedInvoice) return;
+    setIsPaying(selectedInvoice.id);
+    setPaymentError(null);
+    try {
+      await api.post(`/billing/invoices/${selectedInvoice.id}/mark-paid`);
+      setPaymentMessage('Invoice settled (Cash / POS) and any pending appointment confirmed.');
+      dispatch(fetchInvoices({}));
+    } catch (err: any) {
+      setPaymentError(err.response?.data?.message || 'Failed to settle invoice.');
     } finally {
       setIsPaying(null);
     }
@@ -194,7 +202,7 @@ export default function BillingPage() {
         </div>
       </Card>
 
-      {/* Premium Secure Checkout Modal */}
+      {/* PCI-Safe Settlement / Stripe Checkout Modal */}
       {selectedInvoice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div 
@@ -203,150 +211,73 @@ export default function BillingPage() {
           />
 
           <Card className="relative w-full max-w-md bg-white/90 dark:bg-slate-950/90 border border-secondary-200/40 dark:border-slate-805/40 shadow-2xl rounded-3xl overflow-hidden z-10 p-0 transition-all duration-350 animate-scaleIn">
-            
-            {/* Success state */}
-            {isSuccess ? (
-              <div className="p-8 flex flex-col items-center justify-center text-center space-y-4 py-16">
-                <div className="w-20 h-20 bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-500 dark:text-emerald-400 rounded-full flex items-center justify-center border border-emerald-500/20 animate-bounce">
-                  <CheckCircle className="w-10 h-10" />
-                </div>
-                <h3 className="text-xl font-black text-slate-900 dark:text-white">Payment Successful!</h3>
-                <p className="text-xs font-semibold text-secondary-500 max-w-xs">Your transaction has been processed. Your appointment is now confirmed.</p>
+            <div className="p-6 bg-gradient-to-br from-primary-600 via-primary-750 to-teal-700 text-white relative">
+              <button 
+                type="button"
+                className="absolute top-4 right-4 p-1.5 rounded-full hover:bg-white/10 text-white/80 hover:text-white transition-colors cursor-pointer"
+                onClick={() => setSelectedInvoice(null)}
+                disabled={!!isPaying}
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <p className="text-[10px] text-teal-205 font-black uppercase tracking-widest mb-1">Secure Billing Settlement</p>
+              <h3 className="text-lg font-black tracking-tight">Invoice #{selectedInvoice.id.slice(0, 8).toUpperCase()}</h3>
+              <div className="mt-4 flex justify-between items-baseline">
+                <span className="text-xs text-white/70 font-semibold">Total Amount:</span>
+                <span className="text-2xl font-black">${selectedInvoice.amount.toFixed(2)}</span>
               </div>
-            ) : (
-              <form onSubmit={handlePaymentSubmit}>
-                {/* Header */}
-                <div className="p-6 bg-gradient-to-br from-primary-600 via-primary-750 to-teal-700 text-white relative">
-                  <button 
-                    type="button"
-                    className="absolute top-4 right-4 p-1.5 rounded-full hover:bg-white/10 text-white/80 hover:text-white transition-colors cursor-pointer"
-                    onClick={() => setSelectedInvoice(null)}
-                    disabled={!!isPaying}
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                  <p className="text-[10px] text-teal-205 font-black uppercase tracking-widest mb-1">Secure Checkout</p>
-                  <h3 className="text-lg font-black tracking-tight">Complete Invoice Payment</h3>
-                  <div className="mt-4 flex justify-between items-baseline">
-                    <span className="text-xs text-white/70 font-semibold">Total Amount:</span>
-                    <span className="text-2xl font-black">${selectedInvoice.amount.toFixed(2)}</span>
-                  </div>
+            </div>
+
+            <div className="p-6 space-y-4">
+              {paymentMessage && (
+                <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
+                  {paymentMessage}
                 </div>
+              )}
 
-                {/* Body */}
-                <div className="p-6 space-y-6">
-                  {/* Visual Card Preview */}
-                  <div className="relative h-44 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-850 to-indigo-950 p-5 text-white flex flex-col justify-between shadow-xl border border-white/5 overflow-hidden">
-                    <div className="absolute top-0 right-0 w-32 h-32 bg-primary-500/10 rounded-full blur-2xl pointer-events-none" />
-                    
-                    <div className="flex justify-between items-start">
-                      <span className="text-[10px] font-black tracking-widest text-white/50 uppercase">Clinical Care Pay</span>
-                      <CreditCard className="w-7 h-7 text-white/60" />
-                    </div>
-
-                    <div className="text-lg font-black tracking-widest text-center font-mono my-2.5">
-                      {cardNumber || '•••• •••• •••• ••••'}
-                    </div>
-
-                    <div className="flex justify-between items-end">
-                      <div>
-                        <p className="text-[8px] font-black uppercase text-white/40 tracking-wider">Card Holder</p>
-                        <p className="text-[10px] font-black uppercase font-mono tracking-wide">{cardName || 'JOHN PATIENT'}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-[8px] font-black uppercase text-white/40 tracking-wider">Expires</p>
-                        <p className="text-[10px] font-black font-mono">{cardExpiry || 'MM/YY'}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Card Form Inputs */}
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-[10px] font-black uppercase tracking-wider text-secondary-500 mb-1.5">Card Number</label>
-                      <input 
-                        type="text" 
-                        required
-                        placeholder="4111 2222 3333 4444"
-                        value={cardNumber}
-                        maxLength={19}
-                        onChange={(e) => {
-                          const val = e.target.value.replace(/\D/g, '').replace(/(.{4})/g, '$1 ').trim();
-                          setCardNumber(val);
-                        }}
-                        className="w-full px-4 py-3 text-xs bg-secondary-50 dark:bg-slate-900 border border-secondary-200/50 dark:border-slate-805/40 rounded-xl focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 text-slate-800 dark:text-slate-100 font-mono outline-none transition-all"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-[10px] font-black uppercase tracking-wider text-secondary-500 mb-1.5">Expiry Date</label>
-                        <input 
-                          type="text" 
-                          required
-                          placeholder="MM/YY"
-                          value={cardExpiry}
-                          maxLength={5}
-                          onChange={(e) => {
-                            let val = e.target.value.replace(/\D/g, '');
-                            if (val.length > 2) {
-                              val = `${val.slice(0, 2)}/${val.slice(2, 4)}`;
-                            }
-                            setCardExpiry(val);
-                          }}
-                          className="w-full px-4 py-3 text-xs bg-secondary-50 dark:bg-slate-900 border border-secondary-200/50 dark:border-slate-805/40 rounded-xl focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 text-slate-800 dark:text-slate-100 font-mono outline-none transition-all"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-black uppercase tracking-wider text-secondary-500 mb-1.5">CVV Code</label>
-                        <input 
-                          type="password" 
-                          required
-                          placeholder="•••"
-                          value={cardCvv}
-                          maxLength={3}
-                          onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, ''))}
-                          className="w-full px-4 py-3 text-xs bg-secondary-50 dark:bg-slate-900 border border-secondary-200/50 dark:border-slate-805/40 rounded-xl focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 text-slate-800 dark:text-slate-100 font-mono outline-none transition-all"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-black uppercase tracking-wider text-secondary-500 mb-1.5">Cardholder Name</label>
-                      <input 
-                        type="text" 
-                        required
-                        placeholder="John Patient"
-                        value={cardName}
-                        onChange={(e) => setCardName(e.target.value)}
-                        className="w-full px-4 py-3 text-xs bg-secondary-50 dark:bg-slate-900 border border-secondary-200/50 dark:border-slate-805/40 rounded-xl focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 text-slate-800 dark:text-slate-100 outline-none transition-all font-semibold"
-                      />
-                    </div>
-                  </div>
+              {paymentError && (
+                <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-700 dark:text-red-300 text-xs font-semibold">
+                  {paymentError}
                 </div>
+              )}
 
-                {/* Footer */}
-                <div className="p-6 bg-secondary-50/50 dark:bg-slate-950/40 border-t border-secondary-100/50 dark:border-slate-805/30 flex justify-between items-center gap-3">
-                  <Button 
-                    type="button" 
-                    variant="outline"
-                    className="flex-1 rounded-xl text-xs py-2.5 font-bold"
-                    onClick={() => setSelectedInvoice(null)}
-                    disabled={!!isPaying}
-                  >
-                    Cancel
-                  </Button>
-                  <Button 
-                    type="submit"
-                    variant="primary"
-                    className="flex-1 rounded-xl text-xs py-2.5 font-bold bg-gradient-to-r from-primary-600 to-teal-650 hover:from-primary-750 hover:to-teal-750 text-white"
-                    isLoading={!!isPaying}
-                  >
-                    {isPaying ? 'Verifying...' : 'Pay Invoice'}
-                  </Button>
-                </div>
-              </form>
-            )}
+              <p className="text-xs text-secondary-600 dark:text-secondary-400 leading-relaxed">
+                For PCI-DSS compliance, card details are never stored or collected in raw form fields. Online card checkout uses tokenized Stripe PaymentIntents verified via webhook.
+              </p>
+            </div>
+
+            <div className="p-6 bg-secondary-50/50 dark:bg-slate-950/40 border-t border-secondary-100/50 dark:border-slate-805/30 flex justify-between items-center gap-3">
+              <Button 
+                type="button" 
+                variant="outline"
+                className="flex-1 rounded-xl text-xs py-2.5 font-bold"
+                onClick={() => setSelectedInvoice(null)}
+                disabled={!!isPaying}
+              >
+                Close
+              </Button>
+              {isAdmin ? (
+                <Button 
+                  type="button"
+                  variant="primary"
+                  className="flex-1 rounded-xl text-xs py-2.5 font-bold"
+                  onClick={handleAdminMarkPaid}
+                  isLoading={!!isPaying}
+                >
+                  Mark Paid (Cash/POS)
+                </Button>
+              ) : (
+                <Button 
+                  type="button"
+                  variant="primary"
+                  className="flex-1 rounded-xl text-xs py-2.5 font-bold"
+                  onClick={handleStripeCheckout}
+                  isLoading={!!isPaying}
+                >
+                  Start Stripe Checkout
+                </Button>
+              )}
+            </div>
           </Card>
         </div>
       )}

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using PatientManagementSystem.Data;
+using PatientManagementSystem.DTOs;
 using PatientManagementSystem.Models;
 using PatientManagementSystem.Services;
 using Xunit;
@@ -59,14 +60,14 @@ namespace PatientManagementSystem.Tests.Services
             var patient = new Patient { Id = Guid.NewGuid(), FirstName = "John", LastName = "Doe" };
             context.Patients.Add(patient);
             
-            var mr = new MedicalRecord { Id = Guid.NewGuid(), PatientId = patient.Id, Patient = patient, VisitDate = DateTime.UtcNow };
+            var doctorId = Guid.NewGuid();
+            var mr = new MedicalRecord { Id = Guid.NewGuid(), PatientId = patient.Id, DoctorId = doctorId, Patient = patient, VisitDate = DateTime.UtcNow };
             context.MedicalRecords.Add(mr);
             await context.SaveChangesAsync();
 
             var service = new PrescriptionService(context);
-            var prescription = new Prescription
+            var dto = new CreatePrescriptionDto
             {
-                Id = Guid.NewGuid(),
                 MedicalRecordId = mr.Id,
                 MedicationName = "Aspirin",
                 Dosage = "100mg",
@@ -75,13 +76,13 @@ namespace PatientManagementSystem.Tests.Services
             };
 
             // Act
-            var result = await service.CreatePrescriptionAsync(prescription);
+            var result = await service.CreatePrescriptionAsync(dto, doctorId, "Doctor");
 
             // Assert
             Assert.NotNull(result);
             Assert.Equal("Aspirin", result.MedicationName);
 
-            var dbPrescription = await context.Prescriptions.FindAsync(prescription.Id);
+            var dbPrescription = await context.Prescriptions.FindAsync(result.Id);
             Assert.NotNull(dbPrescription);
         }
 
@@ -229,16 +230,39 @@ namespace PatientManagementSystem.Tests.Services
             // Arrange
             using var context = GetDbContext();
             var service = new PrescriptionService(context);
-            var prescription = new Prescription
+            var dto = new CreatePrescriptionDto
             {
-                Id = Guid.NewGuid(),
                 MedicalRecordId = Guid.NewGuid(), // Non-existent MedicalRecordId
-                MedicationName = "Aspirin"
+                MedicationName = "Aspirin",
+                Dosage = "100mg",
+                Frequency = "Daily",
+                DurationDays = 7
             };
 
             // Act & Assert
             await Assert.ThrowsAsync<KeyNotFoundException>(() =>
-                service.CreatePrescriptionAsync(prescription));
+                service.CreatePrescriptionAsync(dto, Guid.NewGuid(), "Doctor"));
+        }
+
+        [Fact]
+        public async Task ProcessRefillRequestAsync_ValidDecision_UpdatesStatusAndProcessedDate()
+        {
+            using var context = GetDbContext();
+            var patient = new Patient { Id = Guid.NewGuid(), FirstName = "John", LastName = "Doe" };
+            var mr = new MedicalRecord { Id = Guid.NewGuid(), PatientId = patient.Id, Patient = patient, VisitDate = DateTime.UtcNow };
+            var prescription = new Prescription { Id = Guid.NewGuid(), MedicalRecordId = mr.Id, MedicalRecord = mr, MedicationName = "Aspirin" };
+            var refill = new RefillRequest { Id = Guid.NewGuid(), PrescriptionId = prescription.Id, PatientId = patient.Id, Status = "Pending" };
+            context.Patients.Add(patient);
+            context.MedicalRecords.Add(mr);
+            context.Prescriptions.Add(prescription);
+            context.RefillRequests.Add(refill);
+            await context.SaveChangesAsync();
+
+            var service = new PrescriptionService(context);
+            var processed = await service.ProcessRefillRequestAsync(refill.Id, "Approved");
+
+            Assert.Equal("Approved", processed.Status);
+            Assert.NotNull(processed.ProcessedDate);
         }
 
         [Fact]

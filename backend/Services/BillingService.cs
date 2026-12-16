@@ -28,7 +28,7 @@ namespace PatientManagementSystem.Services
             Patient? patientRecord = null;
             if (userRole.Equals("Patient", StringComparison.OrdinalIgnoreCase))
             {
-                patientRecord = await _context.Patients.FirstOrDefaultAsync(p => p.UserId == userId);
+                patientRecord = await _context.Patients.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == userId);
                 if (patientRecord == null)
                 {
                     throw new KeyNotFoundException("Patient record not found");
@@ -40,40 +40,21 @@ namespace PatientManagementSystem.Services
                 }
             }
 
-            IQueryable<Invoice> query = _context.Invoices;
+            IQueryable<Invoice> query = _context.Invoices.AsNoTracking();
 
             if (userRole.Equals("Patient", StringComparison.OrdinalIgnoreCase))
             {
                 query = query.Where(i => i.PatientId == patientRecord!.Id);
-
-                var count = await _context.Invoices.CountAsync(i => i.PatientId == patientRecord!.Id);
-                if (count == 0)
-                {
-                    await SeedInvoicesForPatientAsync(patientRecord!.Id);
-                }
             }
-            else
+            else if (patientId.HasValue)
             {
-                if (patientId.HasValue)
-                {
-                    var targetPatient = await _context.Patients
-                        .FirstOrDefaultAsync(p => p.Id == patientId.Value || p.UserId == patientId.Value);
+                var targetPatient = await _context.Patients
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(p => p.Id == patientId.Value || p.UserId == patientId.Value);
 
-                    if (targetPatient != null)
-                    {
-                        query = query.Where(i => i.PatientId == targetPatient.Id);
-
-                        var count = await _context.Invoices.CountAsync(i => i.PatientId == targetPatient.Id);
-                        if (count == 0)
-                        {
-                            await SeedInvoicesForPatientAsync(targetPatient.Id);
-                        }
-                    }
-                    else
-                    {
-                        query = query.Where(i => i.PatientId == patientId.Value);
-                    }
-                }
+                query = targetPatient != null
+                    ? query.Where(i => i.PatientId == targetPatient.Id)
+                    : query.Where(i => i.PatientId == patientId.Value);
             }
 
             return await query
@@ -95,12 +76,12 @@ namespace PatientManagementSystem.Services
 
         public async Task<InvoiceResponseDto?> GetInvoiceByIdAsync(Guid id, Guid userId, string userRole)
         {
-            var invoice = await _context.Invoices.FirstOrDefaultAsync(i => i.Id == id);
+            var invoice = await _context.Invoices.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id);
             if (invoice == null) return null;
 
             if (userRole.Equals("Patient", StringComparison.OrdinalIgnoreCase))
             {
-                var patientRecord = await _context.Patients.FirstOrDefaultAsync(p => p.UserId == userId);
+                var patientRecord = await _context.Patients.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == userId);
                 if (patientRecord == null || invoice.PatientId != patientRecord.Id)
                 {
                     throw new UnauthorizedAccessException("You are not authorized to view this invoice.");
@@ -131,98 +112,74 @@ namespace PatientManagementSystem.Services
 
             if (userRole.Equals("Patient", StringComparison.OrdinalIgnoreCase))
             {
-                var patientRecord = await _context.Patients.FirstOrDefaultAsync(p => p.UserId == userId);
+                var patientRecord = await _context.Patients.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == userId);
                 if (patientRecord == null || invoice.PatientId != patientRecord.Id)
                 {
                     throw new UnauthorizedAccessException("You are not authorized to pay this invoice.");
                 }
             }
 
-            try
+            if (invoice.Status.Equals("Paid", StringComparison.OrdinalIgnoreCase))
             {
-                var clientSecret = await _paymentService.CreatePaymentIntentAsync(id);
-                
-                // Immediately mark paid for instant compatibility with frontend UI
-                invoice.Status = "Paid";
-                invoice.PaidAt = DateTime.UtcNow;
-
-                if (invoice.AppointmentId != null)
-                {
-                    var appointment = await _context.Appointments.FindAsync(invoice.AppointmentId);
-                    if (appointment != null && appointment.Status == "PendingPayment")
-                    {
-                        appointment.Status = "Scheduled";
-                        appointment.UpdatedAt = DateTime.UtcNow;
-                        _context.Appointments.Update(appointment);
-                    }
-                }
-
-                _context.Invoices.Update(invoice);
-                await _context.SaveChangesAsync();
-
-                return clientSecret;
+                throw new ApplicationException("Invoice is already paid.");
             }
-            catch (Exception ex)
+
+            if (invoice.Status.Equals("Cancelled", StringComparison.OrdinalIgnoreCase))
             {
-                _logger.LogWarning(ex, "Stripe Payment Intent creation failed. Falling back to mock client secret.");
-
-                invoice.Status = "Paid";
-                invoice.PaidAt = DateTime.UtcNow;
-
-                if (invoice.AppointmentId != null)
-                {
-                    var appointment = await _context.Appointments.FindAsync(invoice.AppointmentId);
-                    if (appointment != null && appointment.Status == "PendingPayment")
-                    {
-                        appointment.Status = "Scheduled";
-                        appointment.UpdatedAt = DateTime.UtcNow;
-                        _context.Appointments.Update(appointment);
-                    }
-                }
-
-                _context.Invoices.Update(invoice);
-                await _context.SaveChangesAsync();
-
-                return "pi_mock_secret_" + Guid.NewGuid().ToString("N");
+                throw new ApplicationException("Cancelled invoices cannot be paid.");
             }
+
+            // Security: Create a real PaymentIntent; settlement occurs ONLY via verified Stripe Webhook
+            // or an explicit staff cash/POS MarkInvoicePaidAsync call. Never mark paid on creation or error.
+            return await _paymentService.CreatePaymentIntentAsync(id);
         }
 
-        private async Task SeedInvoicesForPatientAsync(Guid patientId)
+        public async Task<InvoiceResponseDto> MarkInvoicePaidAsync(Guid id, Guid staffUserId)
         {
-            var inv1 = new Invoice
+            var invoice = await _context.Invoices.FirstOrDefaultAsync(i => i.Id == id);
+            if (invoice == null)
             {
-                Id = Guid.NewGuid(),
-                PatientId = patientId,
-                Amount = 150.00m,
-                Currency = "usd",
-                Status = "Unpaid",
-                DueDate = DateTime.UtcNow.AddDays(7),
-                CreatedAt = DateTime.UtcNow.AddDays(-3)
-            };
-            var inv2 = new Invoice
-            {
-                Id = Guid.NewGuid(),
-                PatientId = patientId,
-                Amount = 75.00m,
-                Currency = "usd",
-                Status = "Paid",
-                DueDate = DateTime.UtcNow.AddDays(-5),
-                CreatedAt = DateTime.UtcNow.AddDays(-12),
-                PaidAt = DateTime.UtcNow.AddDays(-11)
-            };
-            var inv3 = new Invoice
-            {
-                Id = Guid.NewGuid(),
-                PatientId = patientId,
-                Amount = 220.00m,
-                Currency = "usd",
-                Status = "Unpaid",
-                DueDate = DateTime.UtcNow.AddDays(14),
-                CreatedAt = DateTime.UtcNow
-            };
+                throw new KeyNotFoundException("Invoice not found");
+            }
 
-            _context.Invoices.AddRange(inv1, inv2, inv3);
+            if (invoice.Status.Equals("Paid", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ApplicationException("Invoice is already paid.");
+            }
+
+            if (invoice.Status.Equals("Cancelled", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ApplicationException("Cancelled invoices cannot be settled.");
+            }
+
+            invoice.Status = "Paid";
+            invoice.PaidAt = DateTime.UtcNow;
+
+            if (invoice.AppointmentId.HasValue)
+            {
+                var appointment = await _context.Appointments.FindAsync(invoice.AppointmentId.Value);
+                if (appointment != null && appointment.Status == "PendingPayment")
+                {
+                    appointment.Status = "Scheduled";
+                    appointment.UpdatedAt = DateTime.UtcNow;
+                }
+            }
+
             await _context.SaveChangesAsync();
+            _logger.LogInformation("Invoice {InvoiceId} settled by staff user {StaffUserId}", invoice.Id, staffUserId);
+
+            return new InvoiceResponseDto
+            {
+                Id = invoice.Id,
+                PatientId = invoice.PatientId,
+                AppointmentId = invoice.AppointmentId,
+                Amount = invoice.Amount,
+                Currency = invoice.Currency,
+                Status = invoice.Status,
+                DueDate = invoice.DueDate,
+                CreatedAt = invoice.CreatedAt,
+                PaidAt = invoice.PaidAt
+            };
         }
     }
 }

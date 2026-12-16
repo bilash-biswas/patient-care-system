@@ -42,7 +42,6 @@ namespace PatientManagementSystem.Models
 
         public virtual ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
         public virtual ICollection<Appointment> DoctorAppointments { get; set; } = new List<Appointment>();
-        public virtual ICollection<Appointment> PatientAppointments { get; set; } = new List<Appointment>();
         public virtual ICollection<MedicalRecord> MedicalRecords { get; set; } = new List<MedicalRecord>();
     }
 }

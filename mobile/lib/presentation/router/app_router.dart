@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -25,6 +26,16 @@ import 'package:patient_management_app/presentation/views/nurse/nurse_list_scree
 import 'package:patient_management_app/presentation/views/notification/notification_list_screen.dart';
 import 'package:patient_management_app/presentation/views/doctor/doctor_list_screen.dart';
 import 'package:patient_management_app/presentation/views/staff/staff_detail_screen.dart';
+import 'package:patient_management_app/presentation/views/erp/erp_hub_screen.dart';
+import 'package:patient_management_app/presentation/views/erp/erp_patients_mpi_screen.dart';
+import 'package:patient_management_app/presentation/views/erp/erp_opd_queue_screen.dart';
+import 'package:patient_management_app/presentation/views/erp/erp_clinical_emr_screen.dart';
+import 'package:patient_management_app/presentation/views/erp/erp_ipd_screen.dart';
+import 'package:patient_management_app/presentation/views/erp/erp_emergency_screen.dart';
+import 'package:patient_management_app/presentation/views/erp/erp_laboratory_screen.dart';
+import 'package:patient_management_app/presentation/views/erp/erp_radiology_screen.dart';
+import 'package:patient_management_app/presentation/views/erp/erp_pharmacy_screen.dart';
+import 'package:patient_management_app/presentation/views/erp/erp_billing_screen.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 final _shellNavigatorHomeKey = GlobalKey<NavigatorState>(debugLabel: 'home');
@@ -40,7 +51,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: '/splash',
-    debugLogDiagnostics: true,
+    debugLogDiagnostics: kDebugMode,
     redirect: (context, state) {
       final isGoingToAuth =
           state.matchedLocation.startsWith('/login') ||
@@ -88,6 +99,52 @@ final routerProvider = Provider<GoRouter>((ref) {
           return StaffDetailScreen(staffId: staffId, staffData: staffData);
         },
       ),
+      // Hospital ERP Clinical & Patient Companion Modules
+      GoRoute(
+        path: '/erp/patients',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const ErpPatientsMpiScreen(),
+      ),
+      GoRoute(
+        path: '/erp/opd',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const ErpOpdQueueScreen(),
+      ),
+      GoRoute(
+        path: '/erp/clinical',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const ErpClinicalEmrScreen(),
+      ),
+      GoRoute(
+        path: '/erp/ipd',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const ErpIpdScreen(),
+      ),
+      GoRoute(
+        path: '/erp/emergency',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const ErpEmergencyScreen(),
+      ),
+      GoRoute(
+        path: '/erp/laboratory',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const ErpLaboratoryScreen(),
+      ),
+      GoRoute(
+        path: '/erp/radiology',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const ErpRadiologyScreen(),
+      ),
+      GoRoute(
+        path: '/erp/pharmacy',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const ErpPharmacyScreen(),
+      ),
+      GoRoute(
+        path: '/erp/billing',
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const ErpBillingScreen(),
+      ),
 
       // Main Shell Route
       StatefulShellRoute.indexedStack(
@@ -124,6 +181,10 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/nurses',
                 builder: (context, state) => const NurseListScreen(),
+              ),
+              GoRoute(
+                path: '/erp',
+                builder: (context, state) => const ErpHubScreen(),
               ),
             ],
           ),
@@ -162,8 +223,8 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/medical-records',
                 builder: (context, state) {
-                  final user = ref.read(currentUserProvider);
-                  final patientId = state.uri.queryParameters['patientId'] ?? (user?.role == 'Patient' ? user?.id : null);
+                  // Only pass explicit patientId query param; backend resolves authenticated Patient from JWT
+                  final patientId = state.uri.queryParameters['patientId'];
                   return MedicalRecordsScreen(patientId: patientId);
                 },
               ),
@@ -205,11 +266,14 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
 });
 
-String _getHomeRouteBasedOnRole(UserEntity? user) {
-  if (user == null) return '/login';
+String resolveHomeRouteForRole(String? role) {
+  final normalized = role?.trim();
+  if (normalized == null || normalized.isEmpty) return '/login';
 
-  switch (user.role) {
+  switch (normalized) {
     case 'Admin':
+    case 'SuperAdmin':
+    case 'BranchAdmin':
       return '/admin';
     case 'Doctor':
       return '/doctor';
@@ -218,6 +282,12 @@ String _getHomeRouteBasedOnRole(UserEntity? user) {
     case 'Patient':
       return '/patient';
     default:
-      return '/login';
+      // All specialized Hospital ERP roles (Pharmacist, LabTechnician, Pathologist,
+      // BillingCashier, BillingSupervisor, Receptionist, Storekeeper, Radiologist, etc.)
+      return '/erp';
   }
+}
+
+String _getHomeRouteBasedOnRole(UserEntity? user) {
+  return resolveHomeRouteForRole(user?.role);
 }

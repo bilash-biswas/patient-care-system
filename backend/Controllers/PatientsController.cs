@@ -20,15 +20,12 @@ namespace PatientManagementSystem.Controllers
         private readonly IPatientService _patientService;
         private readonly ILogger<PatientsController> _logger;
         private readonly IMapper _mapper;
-        private readonly Microsoft.Extensions.Caching.Distributed.IDistributedCache _cache;
 
-
-        public PatientsController(IPatientService patientService, ILogger<PatientsController> logger, IMapper mapper, Microsoft.Extensions.Caching.Distributed.IDistributedCache cache)
+        public PatientsController(IPatientService patientService, ILogger<PatientsController> logger, IMapper mapper)
         {
             _patientService = patientService;
             _logger = logger;
             _mapper = mapper;
-            _cache = cache;
         }
 
         [HttpGet("me")]
@@ -61,19 +58,13 @@ namespace PatientManagementSystem.Controllers
         {
             try
             {
-                var cacheVersion = await _cache.GetStringAsync("patients_cache_version") ?? "1";
-                string cacheKey = $"patients_list_v{cacheVersion}_{search ?? "all"}_{page}_{pageSize}";
-                var cachedData = await _cache.GetStringAsync(cacheKey);
-
-                if (!string.IsNullOrEmpty(cachedData))
-                {
-                    return Ok(System.Text.Json.JsonSerializer.Deserialize<object>(cachedData));
-                }
+                page = Math.Max(1, page);
+                pageSize = Math.Clamp(pageSize, 1, 100);
 
                 var (patients, totalCount) = await _patientService.GetPatientsAsync(search, page, pageSize);
                 var response = _mapper.Map<List<PatientResponseDto>>(patients);
 
-                var responseBody = new
+                return Ok(new
                 {
                     success = true,
                     data = response,
@@ -84,16 +75,7 @@ namespace PatientManagementSystem.Controllers
                         totalCount,
                         totalPages = (int)Math.Ceiling(totalCount / (double)pageSize)
                     }
-                };
-
-                var options = new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
-                var serializedResponse = System.Text.Json.JsonSerializer.Serialize(responseBody, options);
-                await _cache.SetStringAsync(cacheKey, serializedResponse, new Microsoft.Extensions.Caching.Distributed.DistributedCacheEntryOptions
-                {
-                    AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)
                 });
-
-                return Ok(responseBody);
             }
             catch (Exception ex)
             {
@@ -130,16 +112,16 @@ namespace PatientManagementSystem.Controllers
         {
             try
             {
-                var userIdClaim = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-                if (string.IsNullOrEmpty(userIdClaim) || !Guid.TryParse(userIdClaim, out var userId))
-                    return Unauthorized(new { success = false, message = "User ID not found" });
-
-                var patient = await _patientService.CreatePatientAsync(createPatientDto, userId);
+                // Staff-created patients are decoupled from the staff member's UserId (nullable for walk-ins)
+                var patient = await _patientService.CreatePatientAsync(createPatientDto, createPatientDto.UserId);
                 var response = _mapper.Map<PatientResponseDto>(patient);
-                
-                await InvalidatePatientsCache();
 
                 return CreatedAtAction(nameof(GetPatient), new { id = patient.Id }, new { success = true, data = response });
+            }
+            catch (ApplicationException ex)
+            {
+                _logger.LogWarning(ex, "Validation failed during patient creation");
+                return BadRequest(new { success = false, message = ex.Message });
             }
             catch (Exception ex)
             {
@@ -159,8 +141,6 @@ namespace PatientManagementSystem.Controllers
                     return NotFound(new { success = false, message = "Patient not found" });
 
                 var response = _mapper.Map<PatientResponseDto>(patient);
-                
-                await InvalidatePatientsCache();
 
                 return Ok(new { success = true, data = response });
             }
@@ -180,8 +160,6 @@ namespace PatientManagementSystem.Controllers
                 var result = await _patientService.DeletePatientAsync(id);
                 if (!result)
                     return NotFound(new { success = false, message = "Patient not found" });
-
-                await InvalidatePatientsCache();
 
                 return Ok(new { success = true, message = "Patient deleted successfully" });
             }
@@ -229,18 +207,6 @@ namespace PatientManagementSystem.Controllers
             {
                 _logger.LogError(ex, "Error getting patient medical records");
                 return StatusCode(500, new { success = false, message = "Internal server error" });
-            }
-        }
-
-        private async Task InvalidatePatientsCache()
-        {
-            try
-            {
-                await _cache.RemoveAsync("patients_cache_version");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to invalidate patients cache version key.");
             }
         }
 

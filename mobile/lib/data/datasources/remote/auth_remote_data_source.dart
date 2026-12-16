@@ -1,8 +1,11 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:patient_management_app/core/network/dio_client.dart';
 import 'package:patient_management_app/core/constants/api_constants.dart';
 import 'package:patient_management_app/core/exceptions/app_exceptions.dart';
+import 'package:patient_management_app/data/datasources/local/shared_prefs.dart';
 import 'package:patient_management_app/data/models/api_response_model.dart';
+import 'package:patient_management_app/injection_container.dart';
 import 'package:patient_management_app/data/models/auth_response_model.dart';
 import 'package:patient_management_app/data/models/user_model.dart';
 
@@ -23,30 +26,26 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   @override
   Future<AuthResponseModel> login(String email, String password) async {
     try {
-      print('🔐 Attempting login to: ${ApiConstants.baseUrl}${ApiConstants.login}');
-      
       final response = await dioClient.post(
         ApiConstants.login,
         data: {'email': email, 'password': password},
       );
-      
-      print('✅ Login response received');
-      
+
       final apiResponse = ApiResponseModel<AuthResponseModel>.fromJson(
         response.data,
         (json) => AuthResponseModel.fromJson(json as Map<String, dynamic>),
       );
-      
+
       if (apiResponse.success) {
         return apiResponse.data;
       } else {
         throw ServerException(message: apiResponse.message ?? 'Login failed');
       }
     } on DioException catch (e) {
-      print('❌ DioException in login: ${e.type}');
+      if (kDebugMode) debugPrint('DioException in login: ${e.type}');
       throw ServerException(message: e.message ?? 'Network error');
     } catch (e) {
-      print('❌ Unexpected error in login: $e');
+      if (kDebugMode) debugPrint('Unexpected error in login: $e');
       throw ServerException(message: 'An error occurred');
     }
   }
@@ -111,14 +110,21 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   @override
   Future<bool> logout() async {
     try {
-      final response = await dioClient.post(ApiConstants.revokeToken);
-      final apiResponse = ApiResponseModel.fromJson(
-        response.data,
-        (json) => json as bool,
+      final refreshToken = sl.isRegistered<SharedPrefs>()
+          ? await sl<SharedPrefs>().getString('refreshToken')
+          : null;
+      final response = await dioClient.post(
+        ApiConstants.revokeToken,
+        data: refreshToken != null && refreshToken.isNotEmpty
+            ? {'refreshToken': refreshToken}
+            : <String, dynamic>{},
       );
-      return apiResponse.success;
-    } on DioException catch (_) {
-      // Even if network fails, consider logout successful locally
+      if (response.data is Map<String, dynamic>) {
+        return response.data['success'] == true;
+      }
+      return response.statusCode == 200;
+    } catch (_) {
+      // Even if network fails or token already expired, allow local logout
       return true;
     }
   }

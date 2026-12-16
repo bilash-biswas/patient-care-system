@@ -5,10 +5,8 @@ import { Card } from '@/presentation/components/Card';
 import { 
   User, 
   Search, 
-  Filter, 
   Mail, 
   Phone, 
-  BadgeCheck, 
   ChevronLeft, 
   ChevronRight, 
   X, 

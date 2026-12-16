@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:patient_management_app/core/network/dio_client.dart';
 import 'package:patient_management_app/core/constants/api_constants.dart';
 import 'package:patient_management_app/data/models/appointment_model.dart';
@@ -53,9 +54,9 @@ class AppointmentRemoteDataSourceImpl implements AppointmentRemoteDataSource {
 
   @override
   Future<AppointmentModel> updateAppointmentStatus(String id, String status) async {
-    final response = await dioClient.post(
+    final response = await dioClient.put(
       '${ApiConstants.appointments}/$id/status',
-      data: {'status': status},
+      data: jsonEncode(status),
     );
     if (response.statusCode == 200) {
       return AppointmentModel.fromJson(response.data['data']);

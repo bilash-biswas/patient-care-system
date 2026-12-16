@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { PatientTable } from '@/presentation/components/PatientTable';
 import { AddPatientModal } from '@/presentation/components/AddPatientModal';
 import { useAppDispatch, useAppSelector } from '@/presentation/store/hooks';
@@ -13,13 +13,13 @@ export default function PatientsPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
 
-  const loadPatients = () => {
+  const loadPatients = useCallback(() => {
     dispatch(fetchPatients({ search: searchTerm, page: currentPage }));
-  };
+  }, [dispatch, searchTerm, currentPage]);
 
   useEffect(() => {
     loadPatients();
-  }, [dispatch, currentPage, searchTerm]);
+  }, [loadPatients]);
 
   return (
     <div className="space-y-8">

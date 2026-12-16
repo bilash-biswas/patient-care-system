@@ -143,7 +143,26 @@ namespace PatientManagementSystem.Tests.Services
         }
 
         [Fact]
-        public async Task PayInvoiceAsync_PatientRole_OwnInvoice_ProcessesPayment()
+        public async Task GetInvoicesAsync_PatientWithZeroInvoices_DoesNotAutoSeedFakeInvoices()
+        {
+            using var context = GetDbContext();
+            var patientUserId = Guid.NewGuid();
+            var patient = new Patient { Id = Guid.NewGuid(), UserId = patientUserId, FirstName = "John", LastName = "Doe" };
+            context.Patients.Add(patient);
+            await context.SaveChangesAsync();
+
+            var mockPayment = new Mock<IPaymentService>();
+            var mockLogger = new Mock<ILogger<BillingService>>();
+            var service = new BillingService(context, mockPayment.Object, mockLogger.Object);
+
+            var result = await service.GetInvoicesAsync(null, patientUserId, "Patient");
+
+            Assert.Empty(result);
+            Assert.Equal(0, await context.Invoices.CountAsync());
+        }
+
+        [Fact]
+        public async Task PayInvoiceAsync_PatientRole_OwnInvoice_ReturnsClientSecretWithoutPrematurelyMarkingPaid()
         {
             // Arrange
             using var context = GetDbContext();
@@ -165,16 +184,16 @@ namespace PatientManagementSystem.Tests.Services
             // Act
             var clientSecret = await service.PayInvoiceAsync(invoice.Id, patientUserId, "Patient");
 
-            // Assert
+            // Assert: PaymentIntent created, settlement awaits verified Stripe webhook
             Assert.Equal("stripe_client_secret_xyz", clientSecret);
             var dbInvoice = await context.Invoices.FindAsync(invoice.Id);
             Assert.NotNull(dbInvoice);
-            Assert.Equal("Paid", dbInvoice.Status);
-            Assert.NotNull(dbInvoice.PaidAt);
+            Assert.Equal("Unpaid", dbInvoice.Status);
+            Assert.Null(dbInvoice.PaidAt);
         }
 
         [Fact]
-        public async Task PayInvoiceAsync_StripeFails_FallsBackToMockSecret()
+        public async Task PayInvoiceAsync_StripeFails_PropagatesExceptionAndLeavesInvoiceUnpaid()
         {
             // Arrange
             using var context = GetDbContext();
@@ -188,20 +207,41 @@ namespace PatientManagementSystem.Tests.Services
 
             var mockPayment = new Mock<IPaymentService>();
             mockPayment.Setup(p => p.CreatePaymentIntentAsync(invoice.Id))
-                .ThrowsAsync(new Exception("Stripe connection error")); // Force Stripe failure
+                .ThrowsAsync(new Exception("Stripe connection error"));
 
             var mockLogger = new Mock<ILogger<BillingService>>();
             var service = new BillingService(context, mockPayment.Object, mockLogger.Object);
 
-            // Act
-            var clientSecret = await service.PayInvoiceAsync(invoice.Id, patientUserId, "Patient");
-
-            // Assert
-            Assert.StartsWith("pi_mock_secret_", clientSecret);
+            // Act & Assert
+            await Assert.ThrowsAsync<Exception>(() => service.PayInvoiceAsync(invoice.Id, patientUserId, "Patient"));
             var dbInvoice = await context.Invoices.FindAsync(invoice.Id);
             Assert.NotNull(dbInvoice);
-            Assert.Equal("Paid", dbInvoice.Status);
-            Assert.NotNull(dbInvoice.PaidAt);
+            Assert.Equal("Unpaid", dbInvoice.Status);
+            Assert.Null(dbInvoice.PaidAt);
+        }
+
+        [Fact]
+        public async Task MarkInvoicePaidAsync_StaffSettlesInvoice_MarksPaidAndConfirmsPendingAppointment()
+        {
+            using var context = GetDbContext();
+            var patient = new Patient { Id = Guid.NewGuid(), FirstName = "John", LastName = "Doe" };
+            var appointment = new Appointment { Id = Guid.NewGuid(), PatientId = patient.Id, DoctorId = Guid.NewGuid(), Status = "PendingPayment" };
+            var invoice = new Invoice { Id = Guid.NewGuid(), PatientId = patient.Id, AppointmentId = appointment.Id, Amount = 50.00m, Status = "Unpaid" };
+            context.Patients.Add(patient);
+            context.Appointments.Add(appointment);
+            context.Invoices.Add(invoice);
+            await context.SaveChangesAsync();
+
+            var mockPayment = new Mock<IPaymentService>();
+            var mockLogger = new Mock<ILogger<BillingService>>();
+            var service = new BillingService(context, mockPayment.Object, mockLogger.Object);
+
+            var result = await service.MarkInvoicePaidAsync(invoice.Id, Guid.NewGuid());
+
+            Assert.Equal("Paid", result.Status);
+            Assert.NotNull(result.PaidAt);
+            var dbAppt = await context.Appointments.FindAsync(appointment.Id);
+            Assert.Equal("Scheduled", dbAppt!.Status);
         }
 
         [Fact]

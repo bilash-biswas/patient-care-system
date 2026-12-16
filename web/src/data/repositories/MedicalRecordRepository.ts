@@ -1,6 +1,5 @@
 import api from '@/core/api';
 import { IMedicalRecordRepository } from '@/domain/repositories';
-import { MedicalRecord } from '@/domain/entities';
 
 export class MedicalRecordRepository implements IMedicalRecordRepository {
   async getRecords(filters?: any) {

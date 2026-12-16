@@ -156,6 +156,33 @@ namespace PatientManagementSystem.Tests.Services
         }
 
         [Fact]
+        public async Task CreatePatientAsync_MultipleWalkInPatientsWithNullUserId_Succeeds()
+        {
+            using var context = GetDbContext();
+            var service = new PatientService(context, _mapper);
+
+            var p1 = await service.CreatePatientAsync(new CreatePatientDto
+            {
+                FirstName = "WalkIn",
+                LastName = "One",
+                Gender = "Male",
+                DateOfBirth = new DateTime(1985, 1, 1)
+            });
+
+            var p2 = await service.CreatePatientAsync(new CreatePatientDto
+            {
+                FirstName = "WalkIn",
+                LastName = "Two",
+                Gender = "Female",
+                DateOfBirth = new DateTime(1992, 3, 4)
+            });
+
+            Assert.Null(p1.UserId);
+            Assert.Null(p2.UserId);
+            Assert.Equal(2, await context.Patients.CountAsync());
+        }
+
+        [Fact]
         public async Task UpdatePatientAsync_ExistingPatient_UpdatesAndReturnsPatient()
         {
             // Arrange
@@ -352,7 +379,7 @@ namespace PatientManagementSystem.Tests.Services
         }
 
         [Fact]
-        public async Task GetPatientByUserIdAsync_NonExistentPatient_CreatesDefaultPatientProfile()
+        public async Task GetPatientByUserIdAsync_NonExistentPatient_ReturnsNullWithoutMutatingDatabase()
         {
             // Arrange
             using var context = GetDbContext();
@@ -377,15 +404,8 @@ namespace PatientManagementSystem.Tests.Services
             var result = await service.GetPatientByUserIdAsync(userId);
 
             // Assert
-            Assert.NotNull(result);
-            Assert.Equal(userId, result.UserId);
-            Assert.Equal("Bob", result.FirstName);
-            Assert.Equal("Jones", result.LastName);
-            Assert.Equal("Not Specified", result.Gender);
-
-            var dbPatient = await context.Patients.FirstOrDefaultAsync(p => p.UserId == userId);
-            Assert.NotNull(dbPatient);
-            Assert.Equal("Bob", dbPatient.FirstName);
+            Assert.Null(result);
+            Assert.Equal(0, await context.Patients.CountAsync());
         }
 
         [Fact]

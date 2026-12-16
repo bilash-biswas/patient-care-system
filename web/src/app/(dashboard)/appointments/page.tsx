@@ -26,7 +26,7 @@ export default function AppointmentsPage() {
     try {
       await appointmentRepo.updateStatus(id, status);
       dispatch(fetchAppointments(filter === 'All' ? {} : { status: filter }));
-    } catch (err) {
+    } catch {
       alert('Failed to update status');
     }
   };

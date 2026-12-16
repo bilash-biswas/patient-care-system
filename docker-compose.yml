@@ -1,62 +1,104 @@
 services:
   db:
-    image: postgres:15
+    image: postgres:15-alpine
     container_name: patient-management-db
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: bilashbi
-      POSTGRES_DB: PatientManagementDb
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-PatientManagementDb}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-PatientManagementDb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   pgadmin:
     image: dpage/pgadmin4
     container_name: patient-management-pgadmin
+    profiles: ["tools"]
     environment:
-      PGADMIN_DEFAULT_EMAIL: admin@hospital.com
-      PGADMIN_DEFAULT_PASSWORD: bilashbi
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@hospital.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?Set PGADMIN_DEFAULT_PASSWORD in .env}
     ports:
       - "5050:80"
     depends_on:
-      - db
+      db:
+        condition: service_healthy
 
   redis:
     image: redis:7-alpine
     container_name: patient-management-redis
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     container_name: patient-management-backend
     environment:
-      - ASPNETCORE_ENVIRONMENT=Development
-      - ConnectionStrings__DefaultConnection=Host=db;Database=PatientManagementDb;Username=postgres;Password=bilashbi;Port=5432;
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Production}
+      - ConnectionStrings__DefaultConnection=Host=db;Database=${POSTGRES_DB:-PatientManagementDb};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env};Port=5432;
       - ConnectionStrings__Redis=redis:6379
-      - JwtSettings__Secret=PatientManagementSystemSecureKey2024!@#$
-      - Stripe__SecretKey=sk_test_51MockStripeKeyForTesting12345
-      - Stripe__PublishableKey=pk_test_51MockStripeKeyForTesting12345
+      - JwtSettings__Secret=${JWT_SECRET:?Set JWT_SECRET (>= 32 chars) in .env}
+      - Cors__AllowedOrigins__0=${CORS_ALLOWED_ORIGIN_0:-http://localhost:3000}
+      - Cors__AllowedOrigins__1=${CORS_ALLOWED_ORIGIN_1:-http://localhost:5173}
+      - SeedSettings__AdminEmail=${SEED_ADMIN_EMAIL:-admin@hospital.com}
+      - SeedSettings__AdminPassword=${SEED_ADMIN_PASSWORD:-}
+      - SeedSettings__EnableBulkSeed=${SEED_ENABLE_BULK:-false}
+      - Stripe__SecretKey=${STRIPE_SECRET_KEY:-}
+      - Stripe__PublishableKey=${STRIPE_PUBLISHABLE_KEY:-}
+      - Stripe__WebhookSecret=${STRIPE_WEBHOOK_SECRET:-}
+      - Security__FieldEncryptionKey=${FIELD_ENCRYPTION_KEY:-}
+      - Pacs__OhifViewerBaseUrl=${PACS_OHIF_VIEWER_URL:-http://localhost:8042/ohif/viewer}
     ports:
       - "5278:8080"
     depends_on:
-      - db
-      - redis
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
   web:
     build:
       context: ./web
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:5278/api}
+        NEXT_PUBLIC_HUB_URL: ${NEXT_PUBLIC_HUB_URL:-http://localhost:5278}
     container_name: patient-management-web
     environment:
-      - NEXT_PUBLIC_API_URL=http://192.168.10.235:5278/api
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:5278/api}
+      - NEXT_PUBLIC_HUB_URL=${NEXT_PUBLIC_HUB_URL:-http://localhost:5278}
     ports:
       - "3000:3000"
     depends_on:
       - backend
 
+  orthanc:
+    image: orthancteam/orthanc:24.12.1
+    container_name: patient-management-orthanc-pacs
+    profiles: ["pacs"]
+    environment:
+      ORTHANC__NAME: PatientCare Hospital PACS
+      ORTHANC__DICOM_AET: HOSPITAL_PACS
+      ORTHANC__REMOTE_ACCESS_ALLOWED: "true"
+      OHIF_PLUGIN_ENABLED: "true"
+    ports:
+      - "4242:4242"
+      - "8042:8042"
+    volumes:
+      - orthanc_data:/var/lib/orthanc/db
+
 volumes:
   postgres_data:
+  orthanc_data:

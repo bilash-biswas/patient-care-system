@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -561,11 +562,13 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
         });
       }
     } catch (e) {
-      print(e);
-      setState(() {
-        _invoiceError = 'Could not load payment information.';
-        _isLoadingInvoice = false;
-      });
+      if (kDebugMode) debugPrint('Error loading invoice: $e');
+      if (mounted) {
+        setState(() {
+          _invoiceError = 'Could not load payment information.';
+          _isLoadingInvoice = false;
+        });
+      }
     }
   }
 
@@ -594,15 +597,19 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
           ref.read(appointmentViewModelProvider.notifier).fetchAppointments();
         }
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Payment failed. Status: ${res.statusCode}')),
-        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Payment failed. Status: ${res.statusCode}')),
+          );
+        }
       }
     } catch (e) {
-      print(e);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Payment processing error. Please try again.')),
-      );
+      if (kDebugMode) debugPrint('Payment error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Payment processing error. Please try again.')),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -1033,8 +1040,10 @@ class _CreateAppointmentDialogState
         setState(() => _slotError = 'Failed to load slots');
       }
     } catch (e) {
-      print(e);
-      setState(() => _slotError = 'Error fetching slots');
+      if (kDebugMode) debugPrint('Error fetching slots: $e');
+      if (mounted) {
+        setState(() => _slotError = 'Error fetching slots');
+      }
     } finally {
       setState(() => _isLoadingSlots = false);
     }

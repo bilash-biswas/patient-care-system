@@ -23,15 +23,20 @@ namespace PatientManagementSystem.Services
 
         public async Task<(IEnumerable<Patient> Patients, int TotalCount)> GetPatientsAsync(string? search, int page, int pageSize)
         {
-            var query = _context.Patients.AsQueryable();
+            page = Math.Max(1, page);
+            pageSize = Math.Clamp(pageSize, 1, 100);
 
-            if (!string.IsNullOrEmpty(search))
+            var query = _context.Patients.AsNoTracking().AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(search))
             {
+                var lowerSearch = search.Trim().ToLower();
                 query = query.Where(p =>
-                    p.FirstName.Contains(search) ||
-                    p.LastName.Contains(search) ||
-                    p.EmergencyContactName!.Contains(search) ||
-                    p.EmergencyContactPhone!.Contains(search));
+                    p.FirstName.ToLower().Contains(lowerSearch) ||
+                    p.LastName.ToLower().Contains(lowerSearch) ||
+                    (p.Phone != null && p.Phone.ToLower().Contains(lowerSearch)) ||
+                    (p.EmergencyContactName != null && p.EmergencyContactName.ToLower().Contains(lowerSearch)) ||
+                    (p.EmergencyContactPhone != null && p.EmergencyContactPhone.ToLower().Contains(lowerSearch)));
             }
 
             var totalCount = await query.CountAsync();
@@ -47,14 +52,24 @@ namespace PatientManagementSystem.Services
 
         public async Task<Patient?> GetPatientByIdAsync(Guid id)
         {
-            return await _context.Patients.FindAsync(id);
+            return await _context.Patients.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id);
         }
 
-        public async Task<Patient> CreatePatientAsync(CreatePatientDto createPatientDto, Guid userId)
+        public async Task<Patient> CreatePatientAsync(CreatePatientDto createPatientDto, Guid? linkedUserId = null)
         {
+            var effectiveUserId = createPatientDto.UserId ?? linkedUserId;
+            if (effectiveUserId.HasValue)
+            {
+                var alreadyLinked = await _context.Patients.AnyAsync(p => p.UserId == effectiveUserId.Value);
+                if (alreadyLinked)
+                {
+                    throw new ApplicationException("A patient profile is already linked to this user account.");
+                }
+            }
+
             var patient = _mapper.Map<Patient>(createPatientDto);
-            
-            patient.UserId = userId;
+
+            patient.UserId = effectiveUserId;
             patient.DateOfBirth = DateTime.SpecifyKind(patient.DateOfBirth, DateTimeKind.Utc);
             patient.CreatedAt = DateTime.UtcNow;
             patient.UpdatedAt = DateTime.UtcNow;
@@ -96,6 +111,7 @@ namespace PatientManagementSystem.Services
         public async Task<IEnumerable<Appointment>> GetPatientAppointmentsAsync(Guid patientId)
         {
             return await _context.Appointments
+                .AsNoTracking()
                 .Include(a => a.Doctor)
                 .Where(a => a.PatientId == patientId)
                 .OrderByDescending(a => a.AppointmentDate)
@@ -106,6 +122,7 @@ namespace PatientManagementSystem.Services
         public async Task<IEnumerable<MedicalRecord>> GetPatientMedicalRecordsAsync(Guid patientId)
         {
             return await _context.MedicalRecords
+                .AsNoTracking()
                 .Include(m => m.Doctor)
                 .Where(m => m.PatientId == patientId)
                 .OrderByDescending(m => m.VisitDate)
@@ -114,28 +131,9 @@ namespace PatientManagementSystem.Services
 
         public async Task<Patient?> GetPatientByUserIdAsync(Guid userId)
         {
-            var patient = await _context.Patients.FirstOrDefaultAsync(p => p.UserId == userId);
-            if (patient == null)
-            {
-                var user = await _context.Users.FindAsync(userId);
-                if (user != null && user.Role == "Patient")
-                {
-                    patient = new Patient
-                    {
-                        UserId = user.Id,
-                        FirstName = user.FirstName,
-                        LastName = user.LastName,
-                        Gender = "Not Specified",
-                        DateOfBirth = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-                        Phone = user.PhoneNumber,
-                        CreatedAt = DateTime.UtcNow,
-                        UpdatedAt = DateTime.UtcNow
-                    };
-                    _context.Patients.Add(patient);
-                    await _context.SaveChangesAsync();
-                }
-            }
-            return patient;
+            return await _context.Patients
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.UserId == userId);
         }
     }
 }

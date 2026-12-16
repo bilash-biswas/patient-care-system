@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:signalr_core/signalr_core.dart';
 import 'package:patient_management_app/core/constants/api_constants.dart';
 
@@ -36,13 +37,13 @@ class SignalRChatService {
       });
 
       _chatConnection!.onclose((error) {
-        print('SignalR Chat Connection Closed: $error');
+        if (kDebugMode) debugPrint('SignalR Chat Connection Closed: $error');
       });
 
       await _chatConnection!.start();
-      print('SignalR Chat Connection Started Successfully');
+      if (kDebugMode) debugPrint('SignalR Chat Connection Started Successfully');
     } catch (e) {
-      print('SignalR Chat Connection Error: $e');
+      if (kDebugMode) debugPrint('SignalR Chat Connection Error: $e');
     } finally {
       _isConnecting = false;
     }

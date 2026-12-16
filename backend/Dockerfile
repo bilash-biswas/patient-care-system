@@ -1,25 +1,16 @@
-# Build Stage
+# Build Stage (expects repo root build context so src/BuildingBlocks & src/Modules are available)
 FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
-WORKDIR /src
+WORKDIR /repo
 
-# Copy csproj and restore dependencies
-COPY ["PatientManagementSystem.csproj", "./"]
-RUN dotnet restore "PatientManagementSystem.csproj"
-
-# Copy all files and build
 COPY . .
-RUN dotnet build "PatientManagementSystem.csproj" -c Release -o /app/build
-
-# Publish Stage
-FROM build AS publish
-RUN dotnet publish "PatientManagementSystem.csproj" -c Release -o /app/publish /p:UseAppHost=false
+RUN dotnet restore "backend/PatientManagementSystem.csproj"
+RUN dotnet publish "backend/PatientManagementSystem.csproj" -c Release -o /app/publish /p:UseAppHost=false
 
 # Final Runtime Stage
 FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS final
 WORKDIR /app
-COPY --from=publish /app/publish .
+COPY --from=build /app/publish .
 
-# Expose port
 EXPOSE 8080
 EXPOSE 8081
 

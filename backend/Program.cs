@@ -8,22 +8,104 @@ using PatientManagementSystem.Services;
 using Hangfire;
 using Hangfire.PostgreSql;
 using Hangfire.Dashboard;
+using HospitalErp.Infrastructure.Persistence;
+using HospitalErp.Modules.Audit.Contracts;
+using HospitalErp.Modules.Audit.Module.Controllers;
+using HospitalErp.Modules.Audit.Module.Data;
+using HospitalErp.Modules.Audit.Module.Services;
+using HospitalErp.Modules.Identity.Contracts;
+using HospitalErp.Modules.Identity.Module.Controllers;
+using HospitalErp.Modules.Identity.Module.Data;
+using HospitalErp.Modules.Identity.Module.Services;
+using HospitalErp.Modules.Patients.Module.Controllers;
+using HospitalErp.Modules.Patients.Module.Data;
+using HospitalErp.Modules.Patients.Module.Services;
+using HospitalErp.Modules.Billing.Contracts;
+using HospitalErp.Modules.Billing.Module.Controllers;
+using HospitalErp.Modules.Billing.Module.Data;
+using HospitalErp.Modules.Billing.Module.Services;
+using HospitalErp.Modules.Outpatient.Module.Controllers;
+using HospitalErp.Modules.Outpatient.Module.Data;
+using HospitalErp.Modules.Outpatient.Module.Hubs;
+using HospitalErp.Modules.Outpatient.Module.Services;
+using HospitalErp.Modules.Clinical.Contracts;
+using HospitalErp.Modules.Clinical.Module.Controllers;
+using HospitalErp.Modules.Clinical.Module.Data;
+using HospitalErp.Modules.Clinical.Module.Services;
+using HospitalErp.Modules.Pharmacy.Contracts;
+using HospitalErp.Modules.Pharmacy.Module.Controllers;
+using HospitalErp.Modules.Pharmacy.Module.Data;
+using HospitalErp.Modules.Pharmacy.Module.Services;
+using HospitalErp.Modules.Laboratory.Contracts;
+using HospitalErp.Modules.Laboratory.Module.Controllers;
+using HospitalErp.Modules.Laboratory.Module.Data;
+using HospitalErp.Modules.Laboratory.Module.Services;
+using HospitalErp.Modules.Ipd.Contracts;
+using HospitalErp.Modules.Ipd.Module.Controllers;
+using HospitalErp.Modules.Ipd.Module.Data;
+using HospitalErp.Modules.Ipd.Module.Services;
+using HospitalErp.Modules.Emergency.Module.Controllers;
+using HospitalErp.Modules.Emergency.Module.Data;
+using HospitalErp.Modules.Emergency.Module.Services;
+using HospitalErp.Modules.Radiology.Contracts;
+using HospitalErp.Modules.Radiology.Module.Controllers;
+using HospitalErp.Modules.Radiology.Module.Data;
+using HospitalErp.Modules.Radiology.Module.Services;
+using HospitalErp.Modules.Fhir.Module.Controllers;
+using HospitalErp.Modules.Fhir.Module.Services;
+using HospitalErp.Modules.Finance.Contracts;
+using HospitalErp.Modules.Finance.Module.Controllers;
+using HospitalErp.Modules.Finance.Module.Data;
+using HospitalErp.Modules.Finance.Module.Services;
+using HospitalErp.Modules.Insurance.Contracts;
+using HospitalErp.Modules.Insurance.Module.Controllers;
+using HospitalErp.Modules.Insurance.Module.Data;
+using HospitalErp.Modules.Insurance.Module.Services;
+using HospitalErp.Modules.Procurement.Contracts;
+using HospitalErp.Modules.Procurement.Module.Controllers;
+using HospitalErp.Modules.Procurement.Module.Data;
+using HospitalErp.Modules.Procurement.Module.Services;
+using HospitalErp.Modules.Assets.Contracts;
+using HospitalErp.Modules.Assets.Module.Controllers;
+using HospitalErp.Modules.Assets.Module.Data;
+using HospitalErp.Modules.Assets.Module.Services;
+using HospitalErp.Modules.Hr.Contracts;
+using HospitalErp.Modules.Hr.Module.Controllers;
+using HospitalErp.Modules.Hr.Module.Data;
+using HospitalErp.Modules.Hr.Module.Services;
+using HospitalErp.Security;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Enable legacy timestamp behavior for Npgsql
-AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
-
 // Add services to the container
 builder.Services.AddControllers()
+    .AddApplicationPart(typeof(AuditV1Controller).Assembly)
+    .AddApplicationPart(typeof(BranchesV1Controller).Assembly)
+    .AddApplicationPart(typeof(PatientsV1Controller).Assembly)
+    .AddApplicationPart(typeof(BillingV1Controller).Assembly)
+    .AddApplicationPart(typeof(OutpatientV1Controller).Assembly)
+    .AddApplicationPart(typeof(ClinicalV1Controller).Assembly)
+    .AddApplicationPart(typeof(PharmacyV1Controller).Assembly)
+    .AddApplicationPart(typeof(LabV1Controller).Assembly)
+    .AddApplicationPart(typeof(IpdV1Controller).Assembly)
+    .AddApplicationPart(typeof(ErV1Controller).Assembly)
+    .AddApplicationPart(typeof(RadiologyV1Controller).Assembly)
+    .AddApplicationPart(typeof(FhirR4Controller).Assembly)
+    .AddApplicationPart(typeof(FinanceV1Controller).Assembly)
+    .AddApplicationPart(typeof(InsuranceV1Controller).Assembly)
+    .AddApplicationPart(typeof(ProcurementV1Controller).Assembly)
+    .AddApplicationPart(typeof(AssetsV1Controller).Assembly)
+    .AddApplicationPart(typeof(HrV1Controller).Assembly)
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
     });
 
 builder.Services.AddSignalR();
+builder.Services.AddHealthChecks();
 
 // Configure Swagger/OpenAPI
 builder.Services.AddEndpointsApiExplorer();
@@ -73,21 +155,53 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseNpgsql(connectionString));
 
-// Configure Hangfire with PostgreSQL
-builder.Services.AddHangfire(configuration => configuration
-    .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
-    .UseSimpleAssemblyNameTypeSerializer()
-    .UseRecommendedSerializerSettings()
-    .UsePostgreSqlStorage(c => c.UseNpgsqlConnection(connectionString)));
+// Register Hospital ERP Modular Monolith BuildingBlocks & Modules (Phase 1 + Phase 2 Core HIMS)
+builder.Services.AddHospitalErpSecurity();
+builder.Services.AddHospitalErpInfrastructure();
+builder.Services.AddAuditModule(connectionString);
+builder.Services.AddIdentityModule(connectionString);
+builder.Services.AddPatientsModule(connectionString);
+builder.Services.AddBillingModule(connectionString);
+builder.Services.AddOutpatientModule(connectionString);
+builder.Services.AddClinicalModule(connectionString);
+builder.Services.AddPharmacyModule(connectionString);
+builder.Services.AddLaboratoryModule(connectionString);
+builder.Services.AddIpdModule(connectionString);
+builder.Services.AddEmergencyModule(connectionString);
+builder.Services.AddRadiologyModule(connectionString);
+builder.Services.AddFhirModule();
+builder.Services.AddFinanceModule(connectionString);
+builder.Services.AddInsuranceModule(connectionString);
+builder.Services.AddProcurementModule(connectionString);
+builder.Services.AddAssetsModule(connectionString);
+builder.Services.AddHrModule(connectionString);
+builder.Services.AddScoped<HospitalErp.SharedKernel.Domain.IOutboxEventHandler, CriticalLabAlertOutboxHandler>();
+builder.Services.AddScoped<HospitalErp.SharedKernel.Domain.IOutboxEventHandler, CriticalRadiologyAlertOutboxHandler>();
 
-builder.Services.AddHangfireServer();
+var isTesting = builder.Environment.IsEnvironment("Testing");
 
-// Configure Redis Distributed Cache
-builder.Services.AddStackExchangeRedisCache(options =>
+if (!isTesting)
 {
-    options.Configuration = builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379";
-    options.InstanceName = "PatientMgmt_";
-});
+    // Configure Hangfire with PostgreSQL
+    builder.Services.AddHangfire(configuration => configuration
+        .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
+        .UseSimpleAssemblyNameTypeSerializer()
+        .UseRecommendedSerializerSettings()
+        .UsePostgreSqlStorage(c => c.UseNpgsqlConnection(connectionString)));
+
+    builder.Services.AddHangfireServer();
+
+    // Configure Redis Distributed Cache
+    builder.Services.AddStackExchangeRedisCache(options =>
+    {
+        options.Configuration = builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379";
+        options.InstanceName = "PatientMgmt_";
+    });
+}
+else
+{
+    builder.Services.AddDistributedMemoryCache();
+}
 
 // Configure Rate Limiting
 builder.Services.AddRateLimiter(options =>
@@ -114,9 +228,15 @@ builder.Services.AddRateLimiter(options =>
 });
 
 // Configure JWT settings
+var jwtSecret = builder.Configuration["JwtSettings:Secret"];
+if (string.IsNullOrWhiteSpace(jwtSecret) || jwtSecret.Length < 32)
+{
+    throw new InvalidOperationException("JwtSettings:Secret must be configured via environment variables or User Secrets and be at least 32 characters.");
+}
+
 var jwtSettings = new JwtSettings
 {
-    Secret = builder.Configuration["JwtSettings:Secret"] ?? throw new InvalidOperationException("JWT Secret is not configured."),
+    Secret = jwtSecret,
     Issuer = builder.Configuration["JwtSettings:Issuer"] ?? "PatientManagementSystem",
     Audience = builder.Configuration["JwtSettings:Audience"] ?? "PatientManagementSystemClient",
     TokenExpirationInMinutes = int.Parse(builder.Configuration["JwtSettings:TokenExpirationInMinutes"] ?? "60"),
@@ -144,7 +264,7 @@ builder.Services.AddSingleton(typeof(DinkToPdf.Contracts.IConverter), new DinkTo
 builder.Services.AddAutoMapper(typeof(Program).Assembly);
 
 // Configure JWT Authentication
-var key = Encoding.ASCII.GetBytes(jwtSettings.Secret);
+var key = Encoding.UTF8.GetBytes(jwtSettings.Secret);
 
 builder.Services.AddAuthentication(options =>
 {
@@ -173,7 +293,9 @@ builder.Services.AddAuthentication(options =>
             var accessToken = context.Request.Query["access_token"];
             var path = context.HttpContext.Request.Path;
             if (!string.IsNullOrEmpty(accessToken) && 
-                (path.StartsWithSegments("/hubs/chat") || path.StartsWithSegments("/hubs/notifications")))
+                (path.StartsWithSegments("/hubs/chat") ||
+                 path.StartsWithSegments("/hubs/notifications") ||
+                 path.StartsWithSegments("/hubs/queue")))
             {
                 context.Token = accessToken;
             }
@@ -191,13 +313,15 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("PatientOnly", policy => policy.RequireRole("Patient"));
 });
 
-// Add CORS
+// Add CORS (configurable via Cors:AllowedOrigins)
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? new[] { "http://localhost:3000", "http://localhost:5173" };
+
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowFrontend", builder =>
+    options.AddPolicy("AllowFrontend", policyBuilder =>
     {
-        // Replace with your actual frontend URL in production
-        builder.WithOrigins("http://localhost:3000", "http://localhost:5173", "http://192.168.10.235:5278") 
+        policyBuilder.WithOrigins(allowedOrigins)
                .AllowAnyMethod()
                .AllowAnyHeader()
                .AllowCredentials();
@@ -205,6 +329,17 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+
+app.UseForwardedHeaders(new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+});
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+    app.UseHttpsRedirection();
+}
 
 app.UseExceptionMiddleware();
 
@@ -223,33 +358,98 @@ app.UseCors("AllowFrontend");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapHealthChecks("/health");
 app.MapControllers();
 app.MapHub<PatientManagementSystem.Hubs.NotificationHub>("/hubs/notifications");
 app.MapHub<PatientManagementSystem.Hubs.ChatHub>("/hubs/chat");
+app.MapHub<OpdQueueHub>("/hubs/queue");
 
-// Ensure database is created
+// Apply EF Core migrations cleanly across legacy + Modular Monolith schemas and seed safely
 using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;
-    var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    dbContext.Database.EnsureCreated();
+    var dbContext = services.GetRequiredService<ApplicationDbContext>();
+    if (dbContext.Database.IsRelational())
+    {
+        await dbContext.Database.MigrateAsync();
+        await services.GetRequiredService<AuditDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<IdentityModuleDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<PatientsModuleDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<BillingModuleDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<OpdModuleDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<ClinicalModuleDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<PharmacyModuleDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<LabModuleDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<IpdModuleDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<ErModuleDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<RadiologyModuleDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<FinanceModuleDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<InsuranceModuleDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<ProcurementModuleDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<AssetsModuleDbContext>().Database.MigrateAsync();
+        await services.GetRequiredService<HrModuleDbContext>().Database.MigrateAsync();
+    }
     await SeedData.InitializeAsync(services);
-    await SeedData.SeedBulkDataAsync(services);
+    await services.GetRequiredService<IIdentityModuleSeeder>().SeedAsync();
+    await services.GetRequiredService<IBillingModuleSeeder>().SeedAsync();
+    await services.GetRequiredService<IClinicalModuleSeeder>().SeedAsync();
+    await services.GetRequiredService<IPharmacyModuleSeeder>().SeedAsync();
+    await services.GetRequiredService<ILabModuleSeeder>().SeedAsync();
+    await services.GetRequiredService<IIpdModuleSeeder>().SeedAsync();
+    await services.GetRequiredService<IRadiologyModuleSeeder>().SeedAsync();
+    await services.GetRequiredService<IFinanceModuleSeeder>().SeedAsync();
+    await services.GetRequiredService<IInsuranceModuleSeeder>().SeedAsync();
+    await services.GetRequiredService<IProcurementModuleSeeder>().SeedAsync();
+    await services.GetRequiredService<IHrModuleSeeder>().SeedAsync();
+
+    if (app.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("SeedSettings:EnableBulkSeed"))
+    {
+        await SeedData.SeedBulkDataAsync(services);
+    }
 }
 
-// Enable Hangfire Dashboard
-app.UseHangfireDashboard("/hangfire", new DashboardOptions
+if (!isTesting)
 {
-    Authorization = new[] { new HangfireAdminAuthorizationFilter() }
-});
+    // Enable Hangfire Dashboard
+    app.UseHangfireDashboard("/hangfire", new DashboardOptions
+    {
+        Authorization = new[] { new HangfireAdminAuthorizationFilter() }
+    });
 
-// Schedule Daily Reminders (Runs at 8:00 AM UTC every day)
-RecurringJob.AddOrUpdate<IReminderService>(
-    "send-appointment-reminders",
-    service => service.SendUpcomingAppointmentReminders(),
-    "0 8 * * *");
+    // Schedule Daily Reminders (Runs at 8:00 AM UTC every day)
+    RecurringJob.AddOrUpdate<IReminderService>(
+        "send-appointment-reminders",
+        service => service.SendUpcomingAppointmentReminders(),
+        "0 8 * * *");
+
+    // Schedule Transactional Outbox Dispatcher (Runs every minute)
+    RecurringJob.AddOrUpdate<IOutboxProcessor>(
+        "process-erp-outbox",
+        processor => processor.ProcessPendingBatchAsync(50, CancellationToken.None),
+        "* * * * *");
+
+    // Schedule Pharmacy Daily Low-Stock & Expiry Alert Scan (Runs at 6:00 AM UTC daily)
+    RecurringJob.AddOrUpdate<IPharmacyAlertJob>(
+        "pharmacy-daily-stock-expiry-alerts",
+        job => job.RunDailyAlertsAsync(CancellationToken.None),
+        "0 6 * * *");
+
+    // Schedule IPD Nightly Daily Bed Charge Posting (Runs at 00:05 UTC daily)
+    RecurringJob.AddOrUpdate<IDailyBedBillingJob>(
+        "ipd-nightly-bed-charges",
+        job => job.PostDailyBedChargesAsync(DateOnly.FromDateTime(DateTime.UtcNow), CancellationToken.None),
+        "5 0 * * *");
+
+    // Schedule Biomedical CMMS Daily Calibration & PM Compliance Scan (Runs at 07:00 UTC daily)
+    RecurringJob.AddOrUpdate<IBiomedicalMaintenanceAlertJob>(
+        "biomedical-daily-compliance-scan",
+        job => job.RunDailyComplianceScanAsync(CancellationToken.None),
+        "0 7 * * *");
+}
 
 app.Run();
+
+public partial class Program { }
 
 public class HangfireAdminAuthorizationFilter : IDashboardAuthorizationFilter
 {

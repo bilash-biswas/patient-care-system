@@ -26,7 +26,7 @@ export const BookAppointmentModal = ({ isOpen, onClose, onSuccess, currentUser, 
   const [error, setError] = useState<string | null>(null);
 
   // Form State
-  const [doctorId, setDoctorId] = useState('');
+  const [doctorId, setDoctorId] = useState(initialDoctorId || '');
   const [patientId, setPatientId] = useState('');
   const [appointmentDate, setAppointmentDate] = useState('');
   const [startTime, setStartTime] = useState('09:00');
@@ -39,33 +39,47 @@ export const BookAppointmentModal = ({ isOpen, onClose, onSuccess, currentUser, 
   useEffect(() => {
     if (!isOpen) return;
 
-    setDoctorId(initialDoctorId || '');
+    let cancelled = false;
 
     const loadData = async () => {
       setFetchingData(true);
       setError(null);
+      if (initialDoctorId) {
+        setDoctorId(initialDoctorId);
+      }
       try {
         const api = (await import('@/core/api')).default;
         
-        // Fetch all Doctors
-        const doctorsRes = await api.get('/chat/directory?role=Doctor');
-        setDoctors(doctorsRes.data.data || []);
+        // Fetch Doctors (expanded pageSize beyond default 6)
+        const doctorsRes = await api.get('/chat/directory?role=Doctor&pageSize=100');
+        if (!cancelled) {
+          setDoctors(doctorsRes.data.data || []);
+        }
 
         // Fetch Patients if Admin, Doctor, or Nurse
         if (!isPatient) {
           const patientsRes = await api.get('/Patients?pageSize=100');
-          setPatients(patientsRes.data.data || []);
+          if (!cancelled) {
+            setPatients(patientsRes.data.data || []);
+          }
         }
       } catch (err) {
         console.error('Error fetching modal metadata:', err);
-        setError('Failed to load doctors or patients lists. Please check connection.');
+        if (!cancelled) {
+          setError('Failed to load doctors or patients lists. Please check connection.');
+        }
       } finally {
-        setFetchingData(false);
+        if (!cancelled) {
+          setFetchingData(false);
+        }
       }
     };
 
     loadData();
-  }, [isOpen, isPatient]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, isPatient, initialDoctorId]);
 
   if (!isOpen) return null;
 

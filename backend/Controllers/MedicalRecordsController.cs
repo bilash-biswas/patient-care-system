@@ -39,11 +39,15 @@ namespace PatientManagementSystem.Controllers
             [FromQuery] DateTime? startDate,
             [FromQuery] DateTime? endDate,
             [FromQuery] string? recordType,
+            [FromQuery] string? search,
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 20)
         {
             try
             {
+                page = Math.Max(1, page);
+                pageSize = Math.Clamp(pageSize, 1, 100);
+
                 var userRole = User.FindFirst(ClaimTypes.Role)?.Value ?? string.Empty;
                 var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 
@@ -59,7 +63,8 @@ namespace PatientManagementSystem.Controllers
                     userId,
                     userRole,
                     page,
-                    pageSize);
+                    pageSize,
+                    search);
 
                 var response = _mapper.Map<List<MedicalRecordResponseDto>>(medicalRecords);
 
@@ -146,7 +151,7 @@ namespace PatientManagementSystem.Controllers
         // PUT: api/medical-records/5
         [HttpPut("{id}")]
         [Authorize(Roles = "Admin,Doctor")]
-        public async Task<IActionResult> UpdateMedicalRecord(Guid id, CreateMedicalRecordDto updateMedicalRecordDto)
+        public async Task<IActionResult> UpdateMedicalRecord(Guid id, UpdateMedicalRecordDto updateMedicalRecordDto)
         {
             try
             {

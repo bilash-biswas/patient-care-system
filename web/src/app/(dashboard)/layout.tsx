@@ -5,9 +5,10 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useAppSelector, useAppDispatch } from '@/presentation/store/hooks';
 import { Sidebar } from '@/presentation/components/Sidebar';
 import { signalRService } from '@/core/services/SignalRService';
-import { Bell, Search, MessageSquare, Calendar, Info, CheckCheck, Trash2 } from 'lucide-react';
+import { Bell, Search, MessageSquare, Calendar, Info, CheckCheck, Trash2, Building2 } from 'lucide-react';
 import { NotificationToast } from '@/presentation/components/common/NotificationToast';
 import { markAsRead, markAllAsRead, clearNotifications } from '@/presentation/store/slices/chatSlice';
+import { loadErpContext, setActiveBranchId } from '@/presentation/store/slices/erpSlice';
 
 export default function DashboardLayout({
   children,
@@ -19,6 +20,7 @@ export default function DashboardLayout({
   const dispatch = useAppDispatch();
   const { isAuthenticated, user } = useAppSelector((state) => state.auth);
   const { notifications } = useAppSelector((state) => state.chat);
+  const { branches, activeBranchId } = useAppSelector((state) => state.erp);
   const [mounted, setMounted] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const unreadCount = notifications.filter((n) => !n.isRead).length;
@@ -32,12 +34,13 @@ export default function DashboardLayout({
       router.push('/login');
     } else if (token) {
       signalRService.startConnections(token);
+      dispatch(loadErpContext());
     }
 
     return () => {
       signalRService.stopConnections();
     };
-  }, [isAuthenticated, router]);
+  }, [isAuthenticated, router, dispatch]);
 
   if (!mounted || (!isAuthenticated && (typeof window !== 'undefined' && !localStorage.getItem('token')))) {
     return (
@@ -62,6 +65,28 @@ export default function DashboardLayout({
       return 'Details';
     }
     
+    const erpTitleMap: Record<string, string> = {
+      patients: 'Enterprise Patient MPI',
+      opd: 'OPD & Live Queue',
+      clinical: 'Clinical EMR Workbench',
+      pharmacy: 'Pharmacy FEFO Inventory',
+      laboratory: 'Laboratory LIS',
+      billing: 'ERP Billing & Shifts',
+      ipd: 'IPD & Bed Census',
+      emergency: 'Emergency Department (ER)',
+      radiology: 'Radiology RIS & PACS',
+      fhir: 'FHIR R4 & Audit Compliance',
+      finance: 'Finance General Ledger',
+      insurance: 'Insurance & TPA Claims',
+      procurement: 'Supply Chain Procurement',
+      assets: 'Biomedical Assets CMMS',
+      hr: 'HR, Roster & Payroll',
+      admin: 'Multi-Branch & RBAC Admin',
+    };
+    if (paths[0] === 'erp' && paths[1] && erpTitleMap[paths[1]]) {
+      return erpTitleMap[paths[1]];
+    }
+
     const title = lastSegment;
     return title.charAt(0).toUpperCase() + title.slice(1).replace('-', ' ');
   };
@@ -80,6 +105,24 @@ export default function DashboardLayout({
           </div>
 
           <div className="flex items-center space-x-4">
+            {branches.length > 0 && (
+              <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-primary-50/70 dark:bg-primary-950/30 border border-primary-200/60 dark:border-primary-800/50">
+                <Building2 className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" />
+                <select
+                  aria-label="Active Hospital Branch"
+                  value={activeBranchId || branches[0]?.id || ''}
+                  onChange={(e) => dispatch(setActiveBranchId(e.target.value))}
+                  className="bg-transparent text-xs font-extrabold text-secondary-900 dark:text-white outline-none cursor-pointer pr-1"
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id} className="bg-white dark:bg-slate-900 text-secondary-900 dark:text-white">
+                      {b.code} — {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="relative hidden md:block group">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-secondary-400 group-focus-within:text-primary-500 transition-colors" />
               <input 

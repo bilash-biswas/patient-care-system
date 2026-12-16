@@ -1,36 +1,31 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useCallback } from 'react';
 import { useAppDispatch, useAppSelector } from '@/presentation/store/hooks';
-import { markAsRead, NotificationItem } from '@/presentation/store/slices/chatSlice';
+import { markAsRead } from '@/presentation/store/slices/chatSlice';
 import { Bell, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export const NotificationToast = () => {
   const dispatch = useAppDispatch();
   const { notifications } = useAppSelector((state) => state.chat);
-  const [current, setCurrent] = useState<NotificationItem | null>(null);
+  const current = notifications.find((n) => !n.isRead) ?? null;
 
   const handleClose = useCallback(() => {
     if (current) {
       dispatch(markAsRead(current.id));
     }
-    setCurrent(null);
   }, [current, dispatch]);
 
   useEffect(() => {
-    const unread = notifications.find((n) => !n.isRead);
-    
-    // Only display if we have an unread item and it is different from the current toast
-    if (unread && (!current || current.id !== unread.id)) {
-      setCurrent(unread);
-      const timer = setTimeout(() => {
-        dispatch(markAsRead(unread.id));
-        setCurrent(null);
-      }, 5000);
-      return () => clearTimeout(timer);
-    }
-  }, [notifications, current, dispatch]);
+    if (!current) return;
+
+    const timer = setTimeout(() => {
+      dispatch(markAsRead(current.id));
+    }, 5000);
+
+    return () => clearTimeout(timer);
+  }, [current, dispatch]);
 
   return (
     <AnimatePresence>

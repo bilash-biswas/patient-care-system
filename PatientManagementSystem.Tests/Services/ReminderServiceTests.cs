@@ -132,12 +132,12 @@ namespace PatientManagementSystem.Tests.Services
             await service.SendUpcomingAppointmentReminders();
 
             // Assert
-            // 1. Verify reminder log message was called once (for the valid tomorrow appointment)
+            // 1. Verify HIPAA-safe reminder log message was called once (uses opaque IDs, no patient PII)
             _mockLogger.Verify(
                 x => x.Log(
                     LogLevel.Information,
                     It.IsAny<EventId>(),
-                    It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("REMINDER SENT: Patient John Doe")),
+                    It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("Appointment reminder dispatched for AppointmentId") && !v.ToString()!.Contains("John Doe")),
                     It.IsAny<Exception>(),
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
                 Times.Once);

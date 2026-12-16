@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:signalr_core/signalr_core.dart';
 import 'package:patient_management_app/core/constants/api_constants.dart';
 
@@ -47,16 +48,13 @@ class SignalRNotificationService {
       });
 
       _connection!.onclose((error) {
-        // ignore: avoid_print
-        print('SignalR Notification Connection Closed: $error');
+        if (kDebugMode) debugPrint('SignalR Notification Connection Closed: $error');
       });
 
       await _connection!.start();
-      // ignore: avoid_print
-      print('SignalR Notification Connection Started Successfully');
+      if (kDebugMode) debugPrint('SignalR Notification Connection Started Successfully');
     } catch (e) {
-      // ignore: avoid_print
-      print('SignalR Notification Connection Error: $e');
+      if (kDebugMode) debugPrint('SignalR Notification Connection Error: $e');
     } finally {
       _isConnecting = false;
     }

@@ -6,6 +6,7 @@ import 'package:patient_management_app/presentation/providers/auth_provider.dart
 import 'package:patient_management_app/presentation/providers/appointment_provider.dart';
 import 'package:patient_management_app/presentation/theme/app_colors.dart';
 import 'package:patient_management_app/presentation/theme/app_text_styles.dart';
+import 'package:patient_management_app/presentation/widgets/erp/erp_widgets.dart';
 
 class DoctorHomeScreen extends ConsumerWidget {
   const DoctorHomeScreen({super.key});
@@ -31,6 +32,8 @@ class DoctorHomeScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const SizedBox(height: 20),
+                  const ErpHubLauncherCard(),
                   const SizedBox(height: 24),
                   _buildStatsRow(context, upcomingAppointments.length),
                   const SizedBox(height: 32),
@@ -363,10 +366,11 @@ class DoctorHomeScreen extends ConsumerWidget {
           physics: const BouncingScrollPhysics(),
           child: Row(
             children: [
-              _buildActionIcon(context, Icons.note_add_outlined, 'Add Record', () => context.go('/medical-records')),
-              _buildActionIcon(context, Icons.calendar_month_outlined, 'Schedule Visit', () => context.go('/appointments')),
-              _buildActionIcon(context, Icons.medical_services_outlined, 'Nurse Roster', () => context.go('/nurses')),
-              _buildActionIcon(context, Icons.biotech_outlined, 'Lab Results', () {}),
+              _buildActionIcon(context, Icons.note_add_outlined, 'Clinical EMR', () => context.push('/erp/clinical')),
+              _buildActionIcon(context, Icons.confirmation_number_outlined, 'OPD Queue', () => context.push('/erp/opd')),
+              _buildActionIcon(context, Icons.biotech_outlined, 'Lab Results', () => context.push('/erp/laboratory')),
+              _buildActionIcon(context, Icons.bed_outlined, 'IPD Census', () => context.push('/erp/ipd')),
+              _buildActionIcon(context, Icons.emergency_outlined, 'ER Board', () => context.push('/erp/emergency')),
             ],
           ),
         ),

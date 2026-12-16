@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using PatientManagementSystem.Data;
+using PatientManagementSystem.DTOs;
 using PatientManagementSystem.Models;
 
 namespace PatientManagementSystem.Services
@@ -19,17 +20,17 @@ namespace PatientManagementSystem.Services
 
         public async Task<IEnumerable<Prescription>> GetPrescriptionsAsync(Guid? medicalRecordId, Guid? patientId, Guid userId, string userRole)
         {
-            var query = _context.Prescriptions.AsQueryable();
+            var query = _context.Prescriptions.AsNoTracking().AsQueryable();
 
             if (userRole.Equals("Patient", StringComparison.OrdinalIgnoreCase))
             {
-                var patient = await _context.Patients.FirstOrDefaultAsync(p => p.UserId == userId);
+                var patient = await _context.Patients.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == userId);
                 if (patient == null)
                 {
                     throw new KeyNotFoundException("Patient record not found");
                 }
 
-                if (patientId.HasValue && patientId.Value != patient.Id)
+                if (patientId.HasValue && patientId.Value != patient.Id && patientId.Value != userId)
                 {
                     throw new UnauthorizedAccessException("You are not authorized to view prescriptions for another patient.");
                 }
@@ -66,23 +67,45 @@ namespace PatientManagementSystem.Services
                 .ToListAsync();
         }
 
-        public async Task<Prescription> CreatePrescriptionAsync(Prescription prescription)
+        public async Task<Prescription> CreatePrescriptionAsync(CreatePrescriptionDto dto, Guid actorUserId, string actorRole)
         {
-            var medicalRecordExists = await _context.MedicalRecords.AnyAsync(mr => mr.Id == prescription.MedicalRecordId);
-            if (!medicalRecordExists)
+            var medicalRecord = await _context.MedicalRecords
+                .FirstOrDefaultAsync(mr => mr.Id == dto.MedicalRecordId);
+
+            if (medicalRecord == null)
             {
-                throw new KeyNotFoundException($"Medical record with ID {prescription.MedicalRecordId} was not found.");
+                throw new KeyNotFoundException($"Medical record with ID {dto.MedicalRecordId} was not found.");
             }
 
-            prescription.CreatedAt = DateTime.UtcNow;
+            if (actorRole.Equals("Doctor", StringComparison.OrdinalIgnoreCase) &&
+                medicalRecord.DoctorId.HasValue &&
+                medicalRecord.DoctorId.Value != actorUserId)
+            {
+                throw new UnauthorizedAccessException("You can only prescribe for your own medical records.");
+            }
+
+            var prescription = new Prescription
+            {
+                Id = Guid.NewGuid(),
+                MedicalRecordId = dto.MedicalRecordId,
+                MedicationName = dto.MedicationName.Trim(),
+                Dosage = dto.Dosage.Trim(),
+                Frequency = dto.Frequency.Trim(),
+                DurationDays = dto.DurationDays,
+                Status = "Active",
+                CreatedAt = DateTime.UtcNow
+            };
+
             _context.Prescriptions.Add(prescription);
             await _context.SaveChangesAsync();
+
+            prescription.MedicalRecord = medicalRecord;
             return prescription;
         }
 
         public async Task<RefillRequest> RequestRefillAsync(Guid prescriptionId, Guid requestUserId)
         {
-            var patient = await _context.Patients.FirstOrDefaultAsync(p => p.UserId == requestUserId);
+            var patient = await _context.Patients.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == requestUserId);
             if (patient == null)
                 throw new KeyNotFoundException("Patient record not found");
 
@@ -118,10 +141,37 @@ namespace PatientManagementSystem.Services
         public async Task<IEnumerable<RefillRequest>> GetRefillRequestsAsync()
         {
             return await _context.RefillRequests
+                .AsNoTracking()
                 .Include(r => r.Prescription)
                 .Include(r => r.Patient)
                 .OrderByDescending(r => r.RequestDate)
                 .ToListAsync();
+        }
+
+        public async Task<RefillRequest> ProcessRefillRequestAsync(Guid refillRequestId, string decision)
+        {
+            var validDecisions = new[] { "Approved", "Denied" };
+            if (!validDecisions.Contains(decision, StringComparer.OrdinalIgnoreCase))
+                throw new ApplicationException("Decision must be 'Approved' or 'Denied'.");
+
+            var normalizedDecision = validDecisions.First(d => d.Equals(decision, StringComparison.OrdinalIgnoreCase));
+
+            var refill = await _context.RefillRequests
+                .Include(r => r.Prescription)
+                .Include(r => r.Patient)
+                .FirstOrDefaultAsync(r => r.Id == refillRequestId);
+
+            if (refill == null)
+                throw new KeyNotFoundException("Refill request not found");
+
+            if (!refill.Status.Equals("Pending", StringComparison.OrdinalIgnoreCase))
+                throw new ApplicationException("Refill request has already been processed.");
+
+            refill.Status = normalizedDecision;
+            refill.ProcessedDate = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+
+            return refill;
         }
     }
 }

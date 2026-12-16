@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BuildingBlocks\HospitalErp.SharedKernel\HospitalErp.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\HospitalErp.Security\HospitalErp.Security.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\HospitalErp.Infrastructure\HospitalErp.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Audit\Audit.Contracts\Audit.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Audit\Audit.Module\Audit.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Identity\Identity.Contracts\Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Identity\Identity.Module\Identity.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Patients\Patients.Contracts\Patients.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Patients\Patients.Module\Patients.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Billing\Billing.Contracts\Billing.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Billing\Billing.Module\Billing.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Outpatient\Outpatient.Contracts\Outpatient.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Outpatient\Outpatient.Module\Outpatient.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Clinical\Clinical.Contracts\Clinical.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Clinical\Clinical.Module\Clinical.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Pharmacy\Pharmacy.Contracts\Pharmacy.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Pharmacy\Pharmacy.Module\Pharmacy.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Laboratory\Laboratory.Contracts\Laboratory.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Laboratory\Laboratory.Module\Laboratory.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Ipd\Ipd.Contracts\Ipd.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Ipd\Ipd.Module\Ipd.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Emergency\Emergency.Contracts\Emergency.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Emergency\Emergency.Module\Emergency.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Radiology\Radiology.Contracts\Radiology.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Radiology\Radiology.Module\Radiology.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Fhir\Fhir.Contracts\Fhir.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Fhir\Fhir.Module\Fhir.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Finance\Finance.Contracts\Finance.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Finance\Finance.Module\Finance.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Insurance\Insurance.Contracts\Insurance.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Insurance\Insurance.Module\Insurance.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Procurement\Procurement.Contracts\Procurement.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Procurement\Procurement.Module\Procurement.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Assets\Assets.Contracts\Assets.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Assets\Assets.Module\Assets.Module.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Hr\Hr.Contracts\Hr.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Hr\Hr.Module\Hr.Module.csproj" />
+  </ItemGroup>
+
+</Project>

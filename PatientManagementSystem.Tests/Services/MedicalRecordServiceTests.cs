@@ -164,10 +164,8 @@ namespace PatientManagementSystem.Tests.Services
             await context.SaveChangesAsync();
 
             var service = new MedicalRecordService(context, _mapper);
-            var updateDto = new CreateMedicalRecordDto
+            var updateDto = new UpdateMedicalRecordDto
             {
-                PatientId = patient.Id,
-                DoctorId = doctorId,
                 VisitDate = DateTime.UtcNow,
                 Diagnosis = "Flu",
                 Treatment = "Meds"
@@ -180,6 +178,8 @@ namespace PatientManagementSystem.Tests.Services
             Assert.NotNull(result);
             Assert.Equal("Flu", result.Diagnosis);
             Assert.Equal("Meds", result.Treatment);
+            Assert.Equal(patient.Id, result.PatientId);
+            Assert.Equal(doctorId, result.DoctorId);
         }
 
         [Fact]

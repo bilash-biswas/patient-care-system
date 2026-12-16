@@ -27,7 +27,10 @@ namespace PatientManagementSystem.Services
             Guid currentUserId,
             string currentUserRole)
         {
-            IQueryable<User> query = _context.Users.Where(u => u.Id != currentUserId);
+            page = Math.Max(1, page);
+            pageSize = Math.Clamp(pageSize, 1, 100);
+
+            IQueryable<User> query = _context.Users.AsNoTracking().Where(u => u.Id != currentUserId);
 
             if (currentUserRole == "Admin")
             {
@@ -95,20 +98,38 @@ namespace PatientManagementSystem.Services
             int page,
             int pageSize)
         {
+            page = Math.Max(1, page);
+            pageSize = Math.Clamp(pageSize, 1, 100);
+
             var allowed = await IsChatAllowedAsync(currentUserId, otherUserId);
             if (!allowed)
             {
                 throw new UnauthorizedAccessException("You are not authorized to chat with this user.");
             }
 
+            // Mark incoming unread messages as read
+            var unreadIncoming = await _context.Messages
+                .Where(m => m.SenderId == otherUserId && m.ReceiverId == currentUserId && !m.IsRead)
+                .ToListAsync();
+
+            if (unreadIncoming.Count > 0)
+            {
+                foreach (var msg in unreadIncoming)
+                {
+                    msg.IsRead = true;
+                }
+                await _context.SaveChangesAsync();
+            }
+
             var query = _context.Messages
+                .AsNoTracking()
                 .Where(m => (m.SenderId == currentUserId && m.ReceiverId == otherUserId) ||
                             (m.SenderId == otherUserId && m.ReceiverId == currentUserId));
 
             var totalCount = await query.CountAsync();
 
-            var messages = await query
-                .OrderBy(m => m.SentAt)
+            var latestPage = await query
+                .OrderByDescending(m => m.SentAt)
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize)
                 .Select(m => new ChatMessageDto
@@ -122,7 +143,8 @@ namespace PatientManagementSystem.Services
                 })
                 .ToListAsync();
 
-            return (messages, totalCount);
+            latestPage.Reverse();
+            return (latestPage, totalCount);
         }
 
         public async Task<IEnumerable<ChatUserDto>> GetConversationsAsync(Guid currentUserId)

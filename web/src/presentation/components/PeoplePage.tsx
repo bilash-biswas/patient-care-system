@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppSelector } from '@/presentation/store/hooks';
 import { Card } from '@/presentation/components/Card';
-import { User, Search, Mail, Phone, X, Clock, Calendar, MessageSquare, AlertCircle, Sparkles } from 'lucide-react';
+import { User, Search, Mail, Phone, Clock, Calendar } from 'lucide-react';
 import { cn } from '@/presentation/components/Button';
 import { AppointmentRepository } from '@/data/repositories/AppointmentRepository';
 import api from '@/core/api';
@@ -106,7 +106,7 @@ export const PeoplePage = ({ title, role, description, selectedDoctorId }: Peopl
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedPerson, setSelectedPerson] = useState<any | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [, setIsModalOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState('All');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -116,7 +116,7 @@ export const PeoplePage = ({ title, role, description, selectedDoctorId }: Peopl
   const { user: currentUser } = useAppSelector((state) => state.auth);
 
   // Tab State
-  const [activeTab, setActiveTab] = useState<'details' | 'booking'>('details');
+  const [, setActiveTab] = useState<'details' | 'booking'>('details');
 
   // Booking Slots State
   const [bookingDate, setBookingDate] = useState('');
@@ -124,7 +124,7 @@ export const PeoplePage = ({ title, role, description, selectedDoctorId }: Peopl
   const [bookingEndTime, setBookingEndTime] = useState('');
   const [bookingReason, setBookingReason] = useState('');
   const [bookingNotes, setBookingNotes] = useState('');
-  const [bookingError, setBookingError] = useState<string | null>(null);
+  const [, setBookingError] = useState<string | null>(null);
   const [bookingLoading, setBookingLoading] = useState(false);
 
   // Visual Time Slots Grid
@@ -134,8 +134,26 @@ export const PeoplePage = ({ title, role, description, selectedDoctorId }: Peopl
 
   // Day-wise availability schedule
   const [doctorSchedule, setDoctorSchedule] = useState<{ dayOfWeek: number; startTime: string; endTime: string; isAvailable: boolean }[]>([]);
-  const [loadingSchedule, setLoadingSchedule] = useState(false);
-  const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  const [, setLoadingSchedule] = useState(false);
+  const [, setSelectedDay] = useState<number | null>(null);
+
+  // Load doctor's weekly schedule (declared before effect to satisfy react-hooks/immutability)
+  const loadDoctorSchedule = useCallback(async (doctorId: string) => {
+    setLoadingSchedule(true);
+    try {
+      const res = await api.get(`/doctors/${doctorId}/availability`);
+      const sorted = [...(res.data.data || [])].sort((a: any, b: any) => {
+        const valA = a.dayOfWeek === 0 ? 7 : a.dayOfWeek;
+        const valB = b.dayOfWeek === 0 ? 7 : b.dayOfWeek;
+        return valA - valB;
+      });
+      setDoctorSchedule(sorted);
+    } catch (err) {
+      console.error('Error loading schedule:', err);
+    } finally {
+      setLoadingSchedule(false);
+    }
+  }, []);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -169,7 +187,7 @@ export const PeoplePage = ({ title, role, description, selectedDoctorId }: Peopl
       }
     };
     fetchData();
-  }, [role, search, statusFilter, currentPage, selectedDoctorId]);
+  }, [role, search, statusFilter, currentPage, selectedDoctorId, loadDoctorSchedule]);
 
   const startIndex = (currentPage - 1) * itemsPerPage;
   const endIndex = startIndex + itemsPerPage;
@@ -225,36 +243,7 @@ export const PeoplePage = ({ title, role, description, selectedDoctorId }: Peopl
     return 'Tue, Thu • 08:30 - 17:00';
   };
 
-  // Load doctor's weekly schedule
-  const loadDoctorSchedule = async (doctorId: string) => {
-    setLoadingSchedule(true);
-    try {
-      const res = await api.get(`/doctors/${doctorId}/availability`);
-      const sorted = [...(res.data.data || [])].sort((a: any, b: any) => {
-        const valA = a.dayOfWeek === 0 ? 7 : a.dayOfWeek;
-        const valB = b.dayOfWeek === 0 ? 7 : b.dayOfWeek;
-        return valA - valB;
-      });
-      setDoctorSchedule(sorted);
-    } catch (err) {
-      console.error('Error loading schedule:', err);
-    } finally {
-      setLoadingSchedule(false);
-    }
-  };
-
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-  // Get the next date for a given day of week
-  const getNextDateForDay = (dayOfWeek: number): string => {
-    const today = new Date();
-    const todayDay = today.getDay();
-    let daysUntil = dayOfWeek - todayDay;
-    if (daysUntil <= 0) daysUntil += 7;
-    const nextDate = new Date(today);
-    nextDate.setDate(today.getDate() + daysUntil);
-    return nextDate.toISOString().split('T')[0];
-  };
 
   // Load available time slots dynamically for a specific date
   const loadAvailableTimeSlots = async (date: string, doctorId: string) => {

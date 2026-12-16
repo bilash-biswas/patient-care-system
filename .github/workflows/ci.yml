@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  backend:
+    name: .NET 9 Backend Build, Unit & PostgreSQL E2E Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+          POSTGRES_DB: HospitalErpTestDb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Restore dependencies
+        run: dotnet restore PatientManagementSystem.sln
+      - name: Build solution
+        run: dotnet build PatientManagementSystem.sln --configuration Release --no-restore
+      - name: Run unit, architecture & HTTP E2E tests
+        run: dotnet test PatientManagementSystem.sln --configuration Release --no-build --filter "Category!=Postgres" --verbosity normal
+      - name: Run live PostgreSQL 15 migration & E2E tests
+        env:
+          TEST_POSTGRES_CONNECTION: Host=localhost;Port=5432;Database=HospitalErpTestDb;Username=postgres;Password=ci_postgres_password;
+        run: dotnet test tests/HospitalErp.E2ETests/HospitalErp.E2ETests.csproj --configuration Release --no-build --filter "Category=Postgres" --verbosity normal
+
+  web:
+    name: Next.js Web Typecheck, Lint & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+      - name: ESLint
+        run: npm run lint
+      - name: Production build
+        run: npm run build
+
+  mobile:
+    name: Flutter Mobile Analyze & Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Static analysis
+        run: flutter analyze
+      - name: Run tests
+        run: flutter test

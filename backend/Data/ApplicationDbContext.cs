@@ -48,10 +48,12 @@ namespace PatientManagementSystem.Data
             modelBuilder.Entity<Patient>(entity =>
             {
                 entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.UserId).IsUnique();
                 entity.HasOne(e => e.User)
                 .WithOne()
                 .HasForeignKey<Patient>(e => e.UserId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Restrict);
                 entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
             });
 
@@ -79,7 +81,7 @@ namespace PatientManagementSystem.Data
                 entity.HasOne(e => e.Patient)
                 .WithMany(p => p.MedicalRecords)
                 .HasForeignKey(e => e.PatientId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(DeleteBehavior.Restrict);
                 entity.HasOne(e => e.Doctor)
                 .WithMany(d => d.MedicalRecords)
                 .HasForeignKey(e => e.DoctorId)
@@ -122,6 +124,8 @@ namespace PatientManagementSystem.Data
             modelBuilder.Entity<Invoice>(entity =>
             {
                 entity.HasKey(e => e.Id);
+                entity.Property(e => e.Amount).HasPrecision(18, 2);
+                entity.Property(e => e.Status).HasDefaultValue("Unpaid");
                 entity.HasOne(e => e.Patient)
                 .WithMany()
                 .HasForeignKey(e => e.PatientId)

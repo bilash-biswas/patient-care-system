@@ -6,6 +6,7 @@ import 'package:patient_management_app/presentation/providers/auth_provider.dart
 import 'package:patient_management_app/presentation/providers/appointment_provider.dart';
 import 'package:patient_management_app/presentation/theme/app_colors.dart';
 import 'package:patient_management_app/presentation/theme/app_text_styles.dart';
+import 'package:patient_management_app/presentation/widgets/erp/erp_widgets.dart';
 
 class NurseHomeScreen extends ConsumerWidget {
   const NurseHomeScreen({super.key});
@@ -31,6 +32,8 @@ class NurseHomeScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const SizedBox(height: 20),
+                  const ErpHubLauncherCard(),
                   const SizedBox(height: 24),
                   _buildStatsRow(context),
                   const SizedBox(height: 32),
@@ -349,11 +352,11 @@ class NurseHomeScreen extends ConsumerWidget {
           physics: const BouncingScrollPhysics(),
           child: Row(
             children: [
-              _buildActionIcon(context, Icons.person_add_outlined, 'Register Patient', () => context.go('/patients')),
-              _buildActionIcon(context, Icons.add_chart_outlined, 'Update Vitals', () => context.go('/medical-records')),
-              _buildActionIcon(context, Icons.medical_services_outlined, 'Doctor Roster', () => context.go('/doctors')),
-              _buildActionIcon(context, Icons.healing_outlined, 'Nurse Roster', () => context.go('/nurses')),
-              _buildActionIcon(context, Icons.inventory_2_outlined, 'Inventory', () {}),
+              _buildActionIcon(context, Icons.badge_outlined, 'Patient MPI', () => context.push('/erp/patients')),
+              _buildActionIcon(context, Icons.bed_outlined, 'IPD & eMAR', () => context.push('/erp/ipd')),
+              _buildActionIcon(context, Icons.emergency_outlined, 'ER Triage', () => context.push('/erp/emergency')),
+              _buildActionIcon(context, Icons.add_chart_outlined, 'Chart Vitals', () => context.push('/erp/clinical')),
+              _buildActionIcon(context, Icons.medication_outlined, 'Pharmacy', () => context.push('/erp/pharmacy')),
             ],
           ),
         ),

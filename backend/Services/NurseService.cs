@@ -19,7 +19,10 @@ namespace PatientManagementSystem.Services
 
         public async Task<(IEnumerable<User> Nurses, int TotalCount)> GetNursesAsync(string? search, bool? isActive, int page, int pageSize)
         {
-            IQueryable<User> query = _context.Users.Where(u => u.Role == "Nurse");
+            page = Math.Max(1, page);
+            pageSize = Math.Clamp(pageSize, 1, 100);
+
+            IQueryable<User> query = _context.Users.AsNoTracking().Where(u => u.Role == "Nurse");
 
             if (!string.IsNullOrEmpty(search))
             {

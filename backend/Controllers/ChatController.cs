@@ -36,6 +36,9 @@ namespace PatientManagementSystem.Controllers
         {
             try
             {
+                page = Math.Max(1, page);
+                pageSize = Math.Clamp(pageSize, 1, 100);
+
                 var userRole = User.FindFirst(ClaimTypes.Role)?.Value ?? string.Empty;
                 var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 
@@ -72,6 +75,9 @@ namespace PatientManagementSystem.Controllers
         {
             try
             {
+                page = Math.Max(1, page);
+                pageSize = Math.Clamp(pageSize, 1, 100);
+
                 var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 if (string.IsNullOrEmpty(userIdClaim) || !Guid.TryParse(userIdClaim, out var userId))
                     return Unauthorized(ApiResponse<string>.Fail("User ID not found"));

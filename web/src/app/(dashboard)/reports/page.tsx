@@ -7,6 +7,7 @@ import { useAppDispatch, useAppSelector } from '@/presentation/store/hooks';
 import { fetchPatients } from '@/presentation/store/slices/patientSlice';
 import { fetchAppointments } from '@/presentation/store/slices/appointmentSlice';
 import { fetchInvoices } from '@/presentation/store/slices/billingSlice';
+import { erpV1Api } from '@/core/api';
 import { 
   BarChart3, 
   TrendingUp, 
@@ -18,8 +19,21 @@ import {
   FileSpreadsheet, 
   Sparkles,
   ArrowUpRight,
-  ShieldCheck
+  ShieldCheck,
+  Landmark,
 } from 'lucide-react';
+
+interface ErpReportSnapshot {
+  glRevenue: number;
+  glExpenses: number;
+  glNetIncome: number;
+  trialBalanced: boolean;
+  totalBeds: number;
+  occupiedBeds: number;
+  erActiveCount: number;
+  pharmacyAlerts: number;
+  assetAlerts: number;
+}
 
 export default function ReportsPage() {
   const dispatch = useAppDispatch();
@@ -27,6 +41,7 @@ export default function ReportsPage() {
   const { appointments, isLoading: isApptsLoading } = useAppSelector((state) => state.appointments);
   const { invoices, isLoading: isBillsLoading } = useAppSelector((state) => state.billing);
   const [doctorCount, setDoctorCount] = useState(0);
+  const [erpSnap, setErpSnap] = useState<ErpReportSnapshot | null>(null);
 
   const isLoading = isApptsLoading || isBillsLoading;
 
@@ -35,7 +50,7 @@ export default function ReportsPage() {
     dispatch(fetchAppointments({}));
     dispatch(fetchInvoices({}));
 
-    const loadDoctors = async () => {
+    const loadExtra = async () => {
       try {
         const api = (await import('@/core/api')).default;
         const res = await api.get('/admin/users?role=Doctor');
@@ -43,8 +58,35 @@ export default function ReportsPage() {
       } catch (e) {
         console.error(e);
       }
+
+      const [tbRes, pnlRes, censusRes, erRes, pharmRes, assetRes] = await Promise.allSettled([
+        erpV1Api.getTrialBalance(),
+        erpV1Api.getIncomeStatement(),
+        erpV1Api.getIpdCensus(),
+        erpV1Api.getErTrackingBoard(),
+        erpV1Api.getPharmacyAlerts(30),
+        erpV1Api.getAssetComplianceAlerts(14),
+      ]);
+
+      const censusRows = (censusRes.status === 'fulfilled' ? (censusRes.value.data?.data ?? []) : []) as { totalBeds: number; occupiedBeds: number }[];
+      setErpSnap({
+        glRevenue: pnlRes.status === 'fulfilled' ? Number(pnlRes.value.data?.data?.totalRevenue ?? 0) : 0,
+        glExpenses: pnlRes.status === 'fulfilled' ? Number(pnlRes.value.data?.data?.totalExpenses ?? 0) : 0,
+        glNetIncome: pnlRes.status === 'fulfilled' ? Number(pnlRes.value.data?.data?.netIncome ?? 0) : 0,
+        trialBalanced: tbRes.status === 'fulfilled' ? Boolean(tbRes.value.data?.data?.isBalanced) : true,
+        totalBeds: censusRows.reduce((s, r) => s + (r.totalBeds || 0), 0),
+        occupiedBeds: censusRows.reduce((s, r) => s + (r.occupiedBeds || 0), 0),
+        erActiveCount: erRes.status === 'fulfilled' ? ((erRes.value.data?.data ?? []) as unknown[]).length : 0,
+        pharmacyAlerts:
+          pharmRes.status === 'fulfilled'
+            ? Number(pharmRes.value.data?.data?.lowStockCount ?? 0) +
+              Number(pharmRes.value.data?.data?.nearExpiryCount ?? 0) +
+              Number(pharmRes.value.data?.data?.expiredCount ?? 0)
+            : 0,
+        assetAlerts: assetRes.status === 'fulfilled' ? ((assetRes.value.data?.data?.alerts ?? []) as unknown[]).length : 0,
+      });
     };
-    loadDoctors();
+    void loadExtra();
   }, [dispatch]);
 
   // Compute Metrics
@@ -64,7 +106,32 @@ export default function ReportsPage() {
     : 85; // fallback default
 
   const handleExportCSV = () => {
-    alert('Generating financial and clinical CSV report...');
+    const rows = [
+      ['Section', 'Metric', 'Value'],
+      ['Clinic Portal', 'Total Legacy Income ($)', totalRevenue.toFixed(2)],
+      ['Clinic Portal', 'Outstanding Invoices ($)', outstandingAmount.toFixed(2)],
+      ['Clinic Portal', 'Active Patients', String(patientCount)],
+      ['Clinic Portal', 'Registered Doctors', String(doctorCount)],
+      ['Clinic Portal', 'Scheduled Appointments', String(scheduledAppts)],
+      ['Clinic Portal', 'Completed Appointments', String(completedAppts)],
+      ['Clinic Portal', 'Cancelled Appointments', String(cancelledAppts)],
+      ['Hospital ERP Finance', 'GL Revenue MTD ($)', (erpSnap?.glRevenue ?? 0).toFixed(2)],
+      ['Hospital ERP Finance', 'GL Expenses MTD ($)', (erpSnap?.glExpenses ?? 0).toFixed(2)],
+      ['Hospital ERP Finance', 'GL Net Income MTD ($)', (erpSnap?.glNetIncome ?? 0).toFixed(2)],
+      ['Hospital ERP Finance', 'Trial Balance Status', erpSnap?.trialBalanced ? 'BALANCED' : 'UNBALANCED'],
+      ['Hospital ERP Operations', 'IPD Occupied / Total Beds', `${erpSnap?.occupiedBeds ?? 0} / ${erpSnap?.totalBeds ?? 0}`],
+      ['Hospital ERP Operations', 'Active ER Board Cases', String(erpSnap?.erActiveCount ?? 0)],
+      ['Hospital ERP Compliance', 'Pharmacy Expiry/Low-Stock Alerts', String(erpSnap?.pharmacyAlerts ?? 0)],
+      ['Hospital ERP Compliance', 'Biomedical Asset CMMS Alerts', String(erpSnap?.assetAlerts ?? 0)],
+    ];
+    const csv = rows.map((r) => r.map((v) => `"${v.replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `hospital-erp-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
 
   return (
@@ -258,6 +325,51 @@ export default function ReportsPage() {
           </div>
         </Card>
       </div>
+
+      {/* Live Hospital ERP Financial & Operational Snapshot */}
+      <Card className="border border-secondary-200/40 dark:border-slate-800 p-6 rounded-3xl space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-black text-slate-800 dark:text-white uppercase tracking-wider flex items-center">
+              <Landmark className="w-5 h-5 mr-2 text-primary-600" />
+              Enterprise Hospital ERP Financial &amp; Operational Snapshot
+            </h3>
+            <p className="text-xs font-semibold text-secondary-400 mt-1">
+              Live General Ledger (P&amp;L &amp; Trial Balance), IPD Bed Census, ER Board, Pharmacy &amp; CMMS compliance alerts.
+            </p>
+          </div>
+          <span className={`px-3 py-1 rounded-full text-[11px] font-black uppercase ${erpSnap?.trialBalanced !== false ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300' : 'bg-red-100 text-red-800'}`}>
+            Trial Balance: {erpSnap?.trialBalanced !== false ? 'BALANCED' : 'CHECK LEDGER'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="p-4 rounded-2xl bg-secondary-50 dark:bg-slate-950 text-center">
+            <p className="text-lg font-black font-mono text-emerald-600">${(erpSnap?.glRevenue ?? 0).toFixed(2)}</p>
+            <p className="text-[10px] font-bold uppercase text-secondary-500 mt-1">GL Revenue (MTD)</p>
+          </div>
+          <div className="p-4 rounded-2xl bg-secondary-50 dark:bg-slate-950 text-center">
+            <p className="text-lg font-black font-mono text-amber-600">${(erpSnap?.glExpenses ?? 0).toFixed(2)}</p>
+            <p className="text-[10px] font-bold uppercase text-secondary-500 mt-1">GL Expenses (MTD)</p>
+          </div>
+          <div className="p-4 rounded-2xl bg-secondary-50 dark:bg-slate-950 text-center">
+            <p className="text-lg font-black font-mono text-primary-600">${(erpSnap?.glNetIncome ?? 0).toFixed(2)}</p>
+            <p className="text-[10px] font-bold uppercase text-secondary-500 mt-1">GL Net Income</p>
+          </div>
+          <div className="p-4 rounded-2xl bg-secondary-50 dark:bg-slate-950 text-center">
+            <p className="text-lg font-black font-mono text-blue-600">{erpSnap?.occupiedBeds ?? 0}/{erpSnap?.totalBeds ?? 0}</p>
+            <p className="text-[10px] font-bold uppercase text-secondary-500 mt-1">IPD Occupied Beds</p>
+          </div>
+          <div className="p-4 rounded-2xl bg-secondary-50 dark:bg-slate-950 text-center">
+            <p className="text-lg font-black font-mono text-rose-600">{erpSnap?.erActiveCount ?? 0}</p>
+            <p className="text-[10px] font-bold uppercase text-secondary-500 mt-1">ER Active Cases</p>
+          </div>
+          <div className="p-4 rounded-2xl bg-secondary-50 dark:bg-slate-950 text-center">
+            <p className="text-lg font-black font-mono text-purple-600">{(erpSnap?.pharmacyAlerts ?? 0) + (erpSnap?.assetAlerts ?? 0)}</p>
+            <p className="text-[10px] font-bold uppercase text-secondary-500 mt-1">Pharm + CMMS Alerts</p>
+          </div>
+        </div>
+      </Card>
     </div>
   );
 }

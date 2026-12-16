@@ -11,34 +11,41 @@ import { AdminDashboard } from '@/presentation/components/dashboard/AdminDashboa
 import { DoctorDashboard } from '@/presentation/components/dashboard/DoctorDashboard';
 import { PatientDashboard } from '@/presentation/components/dashboard/PatientDashboard';
 import { NurseDashboard } from '@/presentation/components/dashboard/NurseDashboard';
+import { ErpCommandCenter } from '@/presentation/components/dashboard/ErpCommandCenter';
 
 export default function DashboardPage() {
   const router = useRouter();
   const dispatch = useAppDispatch();
   const { user } = useAppSelector((state) => state.auth);
   const { totalCount: patientCount, isLoading: isPatientsLoading } = useAppSelector((state) => state.patients);
-  const { totalCount: appointmentCount, appointments, isLoading: isApptsLoading } = useAppSelector((state) => state.appointments);
+  const { appointments, isLoading: isApptsLoading } = useAppSelector((state) => state.appointments);
   const { prescriptions, isLoading: isPresLoading } = useAppSelector((state) => state.prescriptions);
   const { invoices, isLoading: isBillsLoading } = useAppSelector((state) => state.billing);
   const [adminStats, setAdminStats] = useState<any>(null);
   const [isAdminStatsLoading, setIsAdminStatsLoading] = useState(false);
 
-  const isLoading = user?.role === 'Admin'
+  const isAdminLike = user?.role === 'Admin' || user?.role === 'SuperAdmin' || user?.role === 'BranchAdmin';
+  const isLoading = isAdminLike
     ? isBillsLoading || isAdminStatsLoading
     : user?.role === 'Doctor' || user?.role === 'Nurse'
       ? isPatientsLoading || isApptsLoading
-      : isPatientsLoading || isApptsLoading || isPresLoading || isBillsLoading;
+      : user?.role === 'Patient'
+        ? isApptsLoading || isPresLoading || isBillsLoading
+        : false;
 
   useEffect(() => {
-    dispatch(fetchPatients({ page: 1, pageSize: 1 }));
-    
-    if (user?.role === 'Patient' && user.id) {
-      dispatch(fetchAppointments({ patientId: user.id, status: 'Scheduled', page: 1, pageSize: 5 }));
-      dispatch(fetchPrescriptions({ patientId: user.id }));
-      dispatch(fetchInvoices({ patientId: user.id }));
-    } else if (user?.role === 'Doctor' || user?.role === 'Nurse') {
+    if (!user?.role) return;
+
+    if (user.role === 'Patient') {
+      // Backend resolves authenticated Patient ID securely from JWT
       dispatch(fetchAppointments({ status: 'Scheduled', page: 1, pageSize: 5 }));
-    } else if (user?.role === 'Admin') {
+      dispatch(fetchPrescriptions({}));
+      dispatch(fetchInvoices({}));
+    } else if (user.role === 'Doctor' || user.role === 'Nurse') {
+      dispatch(fetchPatients({ page: 1, pageSize: 1 }));
+      dispatch(fetchAppointments({ status: 'Scheduled', page: 1, pageSize: 5 }));
+    } else if (user.role === 'Admin' || user.role === 'SuperAdmin' || user.role === 'BranchAdmin') {
+      dispatch(fetchPatients({ page: 1, pageSize: 1 }));
       dispatch(fetchInvoices({})); 
       
       const fetchAdminStats = async () => {
@@ -77,19 +84,32 @@ export default function DashboardPage() {
 
     switch (user?.role) {
       case 'Admin':
-        return <AdminDashboard stats={adminStats} invoices={invoices} />;
+      case 'SuperAdmin':
+      case 'BranchAdmin':
+        return (
+          <div className="space-y-8">
+            <ErpCommandCenter />
+            <AdminDashboard stats={adminStats} invoices={invoices} />
+          </div>
+        );
       case 'Doctor':
-        return <DoctorDashboard appointments={appointments} patientCount={patientCount} router={router} />;
+        return (
+          <div className="space-y-8">
+            <DoctorDashboard appointments={appointments} patientCount={patientCount} router={router} />
+            <ErpCommandCenter />
+          </div>
+        );
       case 'Patient':
         return <PatientDashboard appointments={appointments} prescriptions={prescriptions} invoices={invoices} router={router} />;
       case 'Nurse':
-        return <NurseDashboard appointments={appointments} patientCount={patientCount} router={router} />;
-      default:
         return (
-          <div className="p-12 text-center card bg-gray-50 dark:bg-gray-800/30">
-            <p className="text-gray-500 italic">Welcome to the system. No specific dashboard configured for your role: {user?.role}</p>
+          <div className="space-y-8">
+            <NurseDashboard appointments={appointments} patientCount={patientCount} router={router} />
+            <ErpCommandCenter />
           </div>
         );
+      default:
+        return <ErpCommandCenter />;
     }
   };
 

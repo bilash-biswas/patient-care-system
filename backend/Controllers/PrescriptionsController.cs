@@ -1,7 +1,8 @@
+using AutoMapper;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using PatientManagementSystem.Models;
+using PatientManagementSystem.DTOs;
 using PatientManagementSystem.Responses;
 using PatientManagementSystem.Services;
 using System;
@@ -18,11 +19,13 @@ namespace PatientManagementSystem.Controllers
     public class PrescriptionsController : ControllerBase
     {
         private readonly IPrescriptionService _prescriptionService;
+        private readonly IMapper _mapper;
         private readonly ILogger<PrescriptionsController> _logger;
 
-        public PrescriptionsController(IPrescriptionService prescriptionService, ILogger<PrescriptionsController> logger)
+        public PrescriptionsController(IPrescriptionService prescriptionService, IMapper mapper, ILogger<PrescriptionsController> logger)
         {
             _prescriptionService = prescriptionService;
+            _mapper = mapper;
             _logger = logger;
         }
 
@@ -38,7 +41,8 @@ namespace PatientManagementSystem.Controllers
                     return Unauthorized(ApiResponse<string>.Fail("User ID not found"));
 
                 var prescriptions = await _prescriptionService.GetPrescriptionsAsync(medicalRecordId, patientId, userId, userRole);
-                return Ok(ApiResponse<IEnumerable<Prescription>>.Ok(prescriptions));
+                var response = _mapper.Map<IEnumerable<PrescriptionResponseDto>>(prescriptions);
+                return Ok(ApiResponse<IEnumerable<PrescriptionResponseDto>>.Ok(response));
             }
             catch (KeyNotFoundException ex)
             {
@@ -58,21 +62,29 @@ namespace PatientManagementSystem.Controllers
         }
 
         [HttpPost]
-        [Authorize(Roles = "Doctor")]
-        public async Task<IActionResult> CreatePrescription([FromBody] Prescription prescription)
+        [Authorize(Roles = "Doctor,Admin")]
+        public async Task<IActionResult> CreatePrescription([FromBody] CreatePrescriptionDto dto)
         {
             try
             {
-                if (!ModelState.IsValid)
-                    return BadRequest(ApiResponse<string>.Fail("Invalid model state"));
+                var userRole = User.FindFirst(ClaimTypes.Role)?.Value ?? string.Empty;
+                var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                if (string.IsNullOrEmpty(userIdClaim) || !Guid.TryParse(userIdClaim, out var userId))
+                    return Unauthorized(ApiResponse<string>.Fail("User ID not found"));
 
-                var result = await _prescriptionService.CreatePrescriptionAsync(prescription);
-                return Ok(ApiResponse<Prescription>.Ok(result));
+                var result = await _prescriptionService.CreatePrescriptionAsync(dto, userId, userRole);
+                var response = _mapper.Map<PrescriptionResponseDto>(result);
+                return Ok(ApiResponse<PrescriptionResponseDto>.Ok(response));
             }
             catch (KeyNotFoundException ex)
             {
                 _logger.LogWarning(ex, "Medical record not found for prescription creation");
                 return NotFound(ApiResponse<string>.Fail(ex.Message));
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogWarning(ex, "Unauthorized prescription creation attempt");
+                return Forbid();
             }
             catch (Exception ex)
             {
@@ -92,7 +104,8 @@ namespace PatientManagementSystem.Controllers
                     return Unauthorized(ApiResponse<string>.Fail("User ID not found"));
 
                 var refillRequest = await _prescriptionService.RequestRefillAsync(prescriptionId, userId);
-                return Ok(ApiResponse<RefillRequest>.Ok(refillRequest));
+                var response = _mapper.Map<RefillRequestResponseDto>(refillRequest);
+                return Ok(ApiResponse<RefillRequestResponseDto>.Ok(response));
             }
             catch (KeyNotFoundException ex)
             {
@@ -123,11 +136,37 @@ namespace PatientManagementSystem.Controllers
             try
             {
                 var refills = await _prescriptionService.GetRefillRequestsAsync();
-                return Ok(ApiResponse<IEnumerable<RefillRequest>>.Ok(refills));
+                var response = _mapper.Map<IEnumerable<RefillRequestResponseDto>>(refills);
+                return Ok(ApiResponse<IEnumerable<RefillRequestResponseDto>>.Ok(response));
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error getting refill requests");
+                return StatusCode(StatusCodes.Status500InternalServerError, ApiResponse<string>.Fail("Internal server error"));
+            }
+        }
+
+        [HttpPatch("refills/{id}")]
+        [Authorize(Roles = "Doctor,Admin")]
+        public async Task<IActionResult> ProcessRefillRequest(Guid id, [FromBody] RefillDecisionDto dto)
+        {
+            try
+            {
+                var refill = await _prescriptionService.ProcessRefillRequestAsync(id, dto.Status);
+                var response = _mapper.Map<RefillRequestResponseDto>(refill);
+                return Ok(ApiResponse<RefillRequestResponseDto>.Ok(response));
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(ApiResponse<string>.Fail(ex.Message));
+            }
+            catch (ApplicationException ex)
+            {
+                return BadRequest(ApiResponse<string>.Fail(ex.Message));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error processing refill request {RefillId}", id);
                 return StatusCode(StatusCodes.Status500InternalServerError, ApiResponse<string>.Fail("Internal server error"));
             }
         }

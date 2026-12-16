@@ -10,7 +10,7 @@ namespace PatientManagementSystem.Services
     {
         Task<(IEnumerable<Patient> Patients, int TotalCount)> GetPatientsAsync(string? search, int page, int pageSize);
         Task<Patient?> GetPatientByIdAsync(Guid id);
-        Task<Patient> CreatePatientAsync(CreatePatientDto createPatientDto, Guid userId);
+        Task<Patient> CreatePatientAsync(CreatePatientDto createPatientDto, Guid? linkedUserId = null);
         Task<Patient?> UpdatePatientAsync(Guid id, UpdatePatientDto updatePatientDto);
         Task<bool> DeletePatientAsync(Guid id);
         Task<IEnumerable<Appointment>> GetPatientAppointmentsAsync(Guid patientId);

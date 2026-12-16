@@ -5,7 +5,12 @@ import { addMessage, addNotification, setOnlineStatus } from '@/presentation/sto
 class SignalRService {
   private notificationConnection: signalR.HubConnection | null = null;
   private chatConnection: signalR.HubConnection | null = null;
-  private baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5278';
+  private queueConnection: signalR.HubConnection | null = null;
+  private baseUrl = (
+    process.env.NEXT_PUBLIC_HUB_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'http://localhost:5278'
+  ).replace(/\/api\/?$/i, '');
 
   async startConnections(token: string) {
     this.notificationConnection = new signalR.HubConnectionBuilder()
@@ -55,9 +60,37 @@ class SignalRService {
     }
   }
 
+  async subscribeOpdQueueBoard(
+    token: string,
+    branchId: string,
+    departmentId: string,
+    onQueueUpdated: (tokenPayload: Record<string, unknown>) => void,
+    onTokenCalled?: (tokenPayload: Record<string, unknown>) => void
+  ) {
+    if (this.queueConnection) {
+      await this.queueConnection.stop();
+    }
+
+    this.queueConnection = new signalR.HubConnectionBuilder()
+      .withUrl(`${this.baseUrl}/hubs/queue`, {
+        accessTokenFactory: () => token
+      })
+      .withAutomaticReconnect()
+      .build();
+
+    this.queueConnection.on('QueueUpdated', onQueueUpdated);
+    if (onTokenCalled) {
+      this.queueConnection.on('TokenCalled', onTokenCalled);
+    }
+
+    await this.queueConnection.start();
+    await this.queueConnection.invoke('JoinDepartmentBoard', branchId, departmentId);
+  }
+
   stopConnections() {
     this.notificationConnection?.stop();
     this.chatConnection?.stop();
+    this.queueConnection?.stop();
     store.dispatch(setOnlineStatus(false));
   }
 }

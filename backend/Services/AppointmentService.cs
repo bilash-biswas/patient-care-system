@@ -32,7 +32,11 @@ namespace PatientManagementSystem.Services
             int page,
             int pageSize)
         {
+            page = Math.Max(1, page);
+            pageSize = Math.Clamp(pageSize, 1, 100);
+
             var query = _context.Appointments
+                .AsNoTracking()
                 .Include(a => a.Patient)
                 .Include(a => a.Doctor)
                 .AsQueryable();
@@ -108,6 +112,9 @@ namespace PatientManagementSystem.Services
 
         public async Task<Appointment> CreateAppointmentAsync(CreateAppointmentDto createAppointmentDto, Guid requestUserId, string requestUserRole)
         {
+            if (createAppointmentDto.StartTime >= createAppointmentDto.EndTime)
+                throw new ApplicationException("End time must be after start time");
+
             var patientId = Guid.Empty;
 
             if (requestUserRole == "Patient")
@@ -124,6 +131,11 @@ namespace PatientManagementSystem.Services
             {
                 if (createAppointmentDto.PatientId == Guid.Empty)
                     throw new ApplicationException("PatientId is required");
+
+                var patientExists = await _context.Patients.AnyAsync(p => p.Id == createAppointmentDto.PatientId);
+                if (!patientExists)
+                    throw new ApplicationException("Patient record not found");
+
                 patientId = createAppointmentDto.PatientId;
             }
 
@@ -161,31 +173,31 @@ namespace PatientManagementSystem.Services
                 throw new ApplicationException("Appointment time conflicts with existing appointment");
 
             var appointment = _mapper.Map<Appointment>(createAppointmentDto);
+            appointment.Id = Guid.NewGuid();
             appointment.PatientId = patientId;
+            appointment.AppointmentDate = DateTime.SpecifyKind(appointment.AppointmentDate, DateTimeKind.Utc);
             appointment.Status = requestUserRole == "Patient" ? "PendingPayment" : "Scheduled";
             appointment.CreatedAt = DateTime.UtcNow;
 
-            _context.Appointments.Add(appointment);
-            await _context.SaveChangesAsync();
-
-            // Automatically create a pending invoice for this appointment
             var invoice = new Invoice
             {
                 Id = Guid.NewGuid(),
                 PatientId = patientId,
                 AppointmentId = appointment.Id,
-                Amount = 50.00m, // Standard fee
+                Amount = 50.00m,
                 Currency = "usd",
                 Status = "Unpaid",
                 DueDate = DateTime.UtcNow.AddDays(7),
                 CreatedAt = DateTime.UtcNow
             };
 
+            // Persist Appointment and Invoice atomically in a single transaction
+            _context.Appointments.Add(appointment);
             _context.Invoices.Add(invoice);
             await _context.SaveChangesAsync();
 
-            // Reload the newly created appointment with includes to make it complete
             return await _context.Appointments
+                .AsNoTracking()
                 .Include(a => a.Patient)
                 .Include(a => a.Doctor)
                 .FirstAsync(a => a.Id == appointment.Id);
@@ -210,6 +222,9 @@ namespace PatientManagementSystem.Services
 
                 if (patient == null || appointment.PatientId != patient.Id)
                     throw new UnauthorizedAccessException("You are not authorized to update this appointment status.");
+
+                if (!string.Equals(status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException("Patients are only authorized to cancel their appointments.");
             }
 
             var validStatuses = new[] { "Scheduled", "Completed", "Cancelled", "NoShow" };

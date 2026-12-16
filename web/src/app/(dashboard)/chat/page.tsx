@@ -5,7 +5,6 @@ import { useAppDispatch, useAppSelector } from '@/presentation/store/hooks';
 import { fetchConversations, fetchMessages, fetchDirectory, setActiveConversation, addMessage } from '@/presentation/store/slices/chatSlice';
 import { signalRService } from '@/core/services/SignalRService';
 import { Send, User as UserIcon, Paperclip, Search, MoreVertical, MessageSquare, Users } from 'lucide-react';
-import { Card } from '@/presentation/components/Card';
 import { Button } from '@/presentation/components/Button';
 
 export default function ChatPage() {

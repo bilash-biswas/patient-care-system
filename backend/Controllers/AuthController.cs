@@ -45,6 +45,31 @@ namespace PatientManagementSystem.Controllers
             }
         }
 
+        [Authorize(Roles = "Admin")]
+        [HttpPost("provision-staff")]
+        public async Task<IActionResult> ProvisionStaff(ProvisionStaffDto staffDto)
+        {
+            try
+            {
+                var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+                var response = await _authService.ProvisionStaffAsync(staffDto, ipAddress);
+                return Ok(ApiResponse<AuthResponseDto>.Ok(response));
+            }
+            catch (ApplicationException ex)
+            {
+                _logger.LogWarning(ex, "Staff provisioning failed");
+                return BadRequest(ApiResponse<string>.Fail(ex.Message));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error during staff provisioning");
+                return StatusCode(
+                    StatusCodes.Status500InternalServerError,
+                    ApiResponse<string>.Fail("Internal server error")
+                );
+            }
+        }
+
         [HttpPost("login")]
         public async Task<IActionResult> Login(LoginDto loginDto)
         {
@@ -101,7 +126,7 @@ namespace PatientManagementSystem.Controllers
 
         [Authorize]
         [HttpPost("revoke-token")]
-        public async Task<IActionResult> RevokeToken()
+        public async Task<IActionResult> RevokeToken([FromBody] RevokeTokenDto? revokeDto = null)
         {
             try
             {
@@ -112,7 +137,7 @@ namespace PatientManagementSystem.Controllers
 
                 var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
 
-                var result = await _authService.RevokeToken(token, ipAddress);
+                var result = await _authService.RevokeToken(token, ipAddress, revokeDto?.RefreshToken);
 
                 if (!result)
                     return BadRequest(ApiResponse<string>.Fail("Token not found"));
