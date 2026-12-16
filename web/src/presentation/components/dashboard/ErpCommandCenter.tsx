@@ -83,7 +83,10 @@ export function ErpCommandCenter() {
     const censusRows = (censusRes.status === 'fulfilled' ? (censusRes.value.data?.data ?? []) : []) as { totalBeds: number; occupiedBeds: number }[];
     const totalBeds = censusRows.reduce((s, r) => s + (r.totalBeds || 0), 0);
     const occupiedBeds = censusRows.reduce((s, r) => s + (r.occupiedBeds || 0), 0);
-    const erActiveCount = erRes.status === 'fulfilled' ? ((erRes.value.data?.data ?? []) as unknown[]).length : 0;
+    const erData = erRes.status === 'fulfilled' ? erRes.value.data?.data : null;
+    const erActiveCount = Array.isArray(erData)
+      ? erData.length
+      : Number(erData?.totalActive ?? (Array.isArray(erData?.visits) ? erData.visits.length : 0));
     const trialBalanced = tbRes.status === 'fulfilled' ? Boolean(tbRes.value.data?.data?.isBalanced) : null;
     const netIncome = pnlRes.status === 'fulfilled' ? Number(pnlRes.value.data?.data?.netIncome ?? 0) : 0;
     const pharmacyAlerts =

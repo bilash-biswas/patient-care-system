@@ -1,143 +1,166 @@
-# PatientCare: Enterprise Patient & Clinic Management System
+# PatientCare — Enterprise Multi-Branch Hospital ERP Platform
 
-PatientCare is a comprehensive, production-grade, multi-client healthcare platform designed to automate clinical operations, optimize patient scheduling, secure electronic health records (EHR), and manage real-time patient-doctor communications.
+**PatientCare** is a full-stack, multi-branch **Hospital ERP & Healthcare Information Management System (HIMS)** built as a clean monorepo across three synchronized clients and a **17-module `.NET 9` Modular Monolith** backend:
 
-The repository is organized as a monorepo consisting of:
-1. **ASP.NET Core 9.0 Web API** (`/backend`): High-throughput REST API with Hangfire scheduling, Redis caching, and Npgsql EF Core.
-2. **Next.js Web Portal** (`/web`): Sleek modern dashboard using TailwindCSS and React Redux.
-3. **Flutter Mobile App** (`/mobile`): Fluid cross-platform app compiled for Android and iOS using Riverpod.
-
----
-
-## 📱 Mobile APK Download
-Get the pre-compiled Android release binary directly:
-👉 **[Download Release APK (Direct Raw link)](https://github.com/bilash-biswas/patient-care-system/raw/main/mobile/build/app/outputs/flutter-apk/app-release.apk)** or browse the file **[here](./mobile/build/app/outputs/flutter-apk/app-release.apk)**.
+1. **ASP.NET Core `.NET 9` Modular Monolith Backend** ([`backend/`](./backend) & [`src/`](./src)) — **17 isolated ERP modules** (45 `.NET` projects), dedicated PostgreSQL schemas, Transactional Outbox event bus, 12-role granular RBAC, `X-Branch-Id` multi-tenancy, AES-256-GCM PII encryption, QuestPDF clinical/billing PDFs, Stripe webhooks, HL7 FHIR R4, Hangfire, Redis, and SignalR hubs.
+2. **Next.js 16 ERP Web Portal** ([`web/`](./web)) — **32 routes** including **15 full Hospital ERP workspaces**, a unified Hospital ERP Command Center, multi-branch top-bar switcher, permission-filtered navigation, real-time SignalR queue/notifications, and Vitest + React Testing Library automated tests.
+3. **Flutter Mobile Clinical & Patient ERP Companion** ([`mobile/`](./mobile)) — Cross-platform Android & iOS app with **10 Hospital ERP screens** (Hub + 9 clinical/patient ERP workspaces) alongside legacy portal features, 12-role routing, multi-branch `X-Branch-Id`, live SignalR `/hubs/queue`, idempotent FEFO dispensing & billing, hardware-backed secure storage, and 22 automated unit & screen widget tests.
 
 ---
 
-## 🏗️ Architecture Overview
+## Architecture Overview
 
 ```mermaid
-graph TD
-    ClientWeb[Next.js Web Portal] -->|HTTP / WebSockets| BackendAPI[.NET 9 Web API]
-    ClientMobile[Flutter Mobile App] -->|HTTP / WebSockets| BackendAPI
-    BackendAPI -->|EF Core Npgsql| Postgres[(PostgreSQL DB)]
-    BackendAPI -->|StackExchange.Redis| Cache[(Redis Cache)]
-    BackendAPI -->|Hangfire Workers| Scheduler[(Hangfire Queue)]
+flowchart LR
+    WEB["Next.js 16 ERP Web Portal\n(32 Routes · 15 ERP Workspaces)"] -->|"Bearer JWT + X-Branch-Id + Idempotency-Key"| API["ASP.NET Core .NET 9 Host\n(45 Projects · 17 Modules)"]
+    MOB["Flutter Mobile ERP Companion\n(10 ERP Screens + Portal)"] -->|"Bearer JWT + X-Branch-Id + Idempotency-Key"| API
+    WEB <-->|"SignalR /hubs/queue · /hubs/notifications · /hubs/chat"| API
+    MOB <-->|"SignalR /hubs/queue · /hubs/notifications · /hubs/chat"| API
+    API --> PG[("PostgreSQL 15\n17 Isolated Schemas")]
+    API --> REDIS[("Redis Cache")]
+    API --> HF["Hangfire Workers"]
+    PG -->|"Transactional Outbox"| BUS["AuditSinkService Outbox Bus"]
+    BUS -->|"InvoicePaid"| OPD["OPD Prepaid Auto-Confirm"]
+    BUS -->|"InvoicePaid"| GL["Finance Double-Entry GL"]
+    BUS -->|"Critical Lab / Rad"| HUB["Real-Time Clinical Alerts"]
+    STRIPE["Stripe Webhooks"] -->|"HMAC-SHA256 + Idempotent"| API
+    PACS["Orthanc DICOM / OHIF"] <-->|"StudyInstanceUID"| API
 ```
 
 ---
 
-## 🌟 Feature Breakdown by Component
+## 17-Module Hospital ERP Feature Matrix
 
-### 1. 🖥️ Backend API (`/backend`)
-* **Real-time Synchronization Engine**:
-  - `ChatHub`: Manages client connection states and delivers instant message payloads containing resolved sender names.
-  - `NotificationHub`: Pushes real-time alerts (e.g., payment confirmations, chat notifications) globally.
-* **Background Task Scheduler**:
-  - Utilizes **Hangfire** with Postgres job persistence.
-  - Registers recurring reminders running daily at 8:00 AM UTC to query upcoming appointments and dispatch notification alerts.
-* **Caching & Performance Optimization**:
-  - Leverages **Redis Distributed Caching** to serve instant dashboard metrics (active users, transaction volumes, doctor count).
-  - Explicit composite indexes on database entities (`AppointmentDate`, `SenderId`, `ReceiverId`, `SentAt`, and `Token`) to prevent queries from scaling poorly.
-* **API Security & Resiliency**:
-  - JWT Authentication using dual-token structures (Access Token and Refresh Token).
-  - Custom `ExceptionMiddleware` intercepts execution errors globally and sanitizes raw stack traces in production.
-  - Rate limiting middleware employing fixed-window limits for requests and token-bucket algorithms for auth routes.
-  - Secure `/hangfire` route restricted via a custom dashboard authorization filter (`HangfireAdminAuthorizationFilter`).
+| Phase | Module | Backend API Prefix | Web Portal | Mobile App | Key Capabilities |
+| :--- | :--- | :--- | :---: | :---: | :--- |
+| **Phase 1 — Kernel** | **Identity, Branches & 12-Role RBAC** | `/api/v1/branches`, `/api/v1/rbac`, `/api/v1/staff` | `/erp/admin` | Branch Switcher & 12-Role Router | Multi-branch hierarchy, cost-center departments, staff profiles, 12 Hospital ERP roles, granular `[HasPermission]` claims |
+| **Phase 1 — Kernel** | **Global Patient MPI** | `/api/v1/patients` | `/erp/patients` | `/erp/patients` | Enterprise Global MRN (`HSP-YYYY-XXXXXX`), AES-256-GCM National ID encryption, MRN lookup, duplicate merge, allergies & consents |
+| **Phase 1 — Kernel** | **Audit, PHI Access & Break-Glass** | `/api/v1/audit` | `/erp/fhir` | Logged automatically | Immutable audit trail, HIPAA PHI access logs, emergency Break-Glass override, Transactional Outbox processor |
+| **Phase 2 — Core HIMS** | **Outpatient (OPD) & Live Queue** | `/api/v1/opd` | `/erp/opd` | `/erp/opd` | SignalR `/hubs/queue` live board, P1–P3 walk-in check-in, doctor schedules & leaves, live slot booking, prepaid auto-confirm |
+| **Phase 2 — Core HIMS** | **Clinical EMR & e-Rx** | `/api/v1/clinical` | `/erp/clinical` | `/erp/clinical` | Encounters, auto-BMI vitals, SOAP draft/sign & immutable addenda, ICD-10 search/diagnoses, allergy-checked e-Rx + QuestPDF |
+| **Phase 2 — Core HIMS** | **Pharmacy FEFO Inventory** | `/api/v1/pharmacy` | `/erp/pharmacy` | `/erp/pharmacy` | Drug formulary, lot/batch tracking, FEFO idempotent dispensing with severe allergy override, expiry/low-stock alerts, refills |
+| **Phase 2 — Core HIMS** | **Laboratory LIS** | `/api/v1/lab` | `/erp/laboratory` | `/erp/laboratory` | LOINC catalog & age/gender reference ranges, multi-test orders, barcode sample collect/receive, auto-flagged results, verify/amend + PDF |
+| **Phase 2 — Core HIMS** | **Billing & Revenue Cycle** | `/api/v1/billing` | `/erp/billing` | `/erp/billing` | Charge Master tariffs, itemized invoices, discounts, refunds, idempotent payments, Stripe PaymentIntent + webhook, cashier shifts + PDF |
+| **Phase 3 — Acute** | **Inpatient (IPD) & eMAR** | `/api/v1/ipd` | `/erp/ipd` | `/erp/ipd` | Visual Ward & Bed census map, admit/transfer/housekeeping clean, eMAR charting, shift nursing notes, discharge summary + PDF |
+| **Phase 3 — Acute** | **Emergency (ER) ESI 1–5** | `/api/v1/er` | `/erp/emergency` | `/erp/emergency` | Acuity-sorted ESI 1–5 tracking board, known & unknown ("John Doe") trauma arrival, triage vitals, MPI identity link, seamless ER→IPD |
+| **Phase 3 — Acute** | **Radiology RIS / PACS** | `/api/v1/radiology` | `/erp/radiology` | `/erp/radiology` | Modality catalog, accession orders, Orthanc DICOM `StudyInstanceUID` & OHIF launch, critical finding alerts, signed reports/addenda + PDF |
+| **Phase 3 — Interop** | **HL7 FHIR R4** | `/fhir/r4/*` | `/erp/fhir` | Backend-backed | `CapabilityStatement` (`/fhir/r4/metadata`) and authenticated `Patient/{id}/$everything` clinical bundle (`application/fhir+json`) |
+| **Phase 4 — Enterprise** | **Finance Double-Entry GL** | `/api/v1/finance` | `/erp/finance` | Web Back-Office | Chart of Accounts, balanced journal posting (`DR == CR`), automated Outbox revenue/payroll/AP journals, Trial Balance, P&L, fiscal period close |
+| **Phase 4 — Enterprise** | **Insurance & TPA Claims** | `/api/v1/insurance` | `/erp/insurance` | Web Back-Office | Payer master, patient policies, pre-authorizations, co-pay split claims, GL-linked remittance settlement |
+| **Phase 4 — Enterprise** | **Procurement & Supply Chain** | `/api/v1/procurement` | `/erp/procurement` | Web Back-Office | Vendors, Purchase Requisitions (PR) → Purchase Orders (PO) → 3-way matched GRN with automated AP accrual GL entries |
+| **Phase 4 — Enterprise** | **Biomedical Assets (CMMS)** | `/api/v1/assets` | `/erp/assets` | Web Back-Office | Equipment registry, calibration & preventive maintenance compliance alerts, breakdown/PM work orders with GL cost posting |
+| **Phase 4 — Enterprise** | **HR, Shift Roster & Payroll** | `/api/v1/hr` | `/erp/hr` | Web Back-Office | Shift templates, leave-aware staff roster, compensation profiles, monthly payroll run generation & GL-linked approval |
 
-### 2. 🌐 Next.js Web Portal (`/web`)
-* **Interactive Dashboard Analytics**:
-  - Admins view dynamic charts showing revenues, patient registrations, operational counts, and invoice feeds.
-* **Unified Appointment Manager**:
-  - Filter schedules by status (`All`, `Scheduled`, `Completed`, `Cancelled`, `NoShow`).
-  - Perform instant inline status updates (medical staff can cancel, complete, or log no-shows directly).
-* **Dynamic Doctor Profile & Booking Page**:
-  - Custom route matching `/doctors/[id]` to render individual physician details.
-  - Interactive **two-column layout**: left column showcases doctor details and experience tags; right column displays horizontal date carousels and available AM/PM slot buttons.
-* **Stripe Payment Gateway**:
-  - Uses Stripe Elements to securely accept credit card payments.
-  - Restricts bookings by enforcing a `PendingPayment` status that auto-directs patients to the billing area before scheduling confirmation.
-* **EHR & Medical Records Register**:
-  - Detailed lists showing symptoms, diagnoses, treatment plans, and matching physician signatures.
-
-### 3. 📱 Flutter Mobile App (`/mobile`)
-* **2-Step Booking Wizard**:
-  - Modern wizard dialog separating scheduling steps:
-    - **Step 1**: Select Date and Choice-Chips slot ranges.
-    - **Step 2**: Provide reason, select patient, and enter symptoms.
-  - Integrates a visual progress indicator to guide the user.
-* **Hardware-Backed Credentials Security**:
-  - Automatically encrypts user authentication tokens in Android KeyStore and iOS KeyChain using `FlutterSecureStorage`.
-* **Inline Card Checkout Simulator**:
-  - Real-time credit card visualizer reflecting user entries (card number, CVV, expiry, name) dynamically as they type.
-  - Communicates directly with the billing API to verify and settle pending invoices.
-* **Background Socket Connection**:
-  - Connects SignalR hubs globally on app startup.
-  - Bypasses lazy-loading limits to guarantee background notifications and toast popups arrive even when outside the active chat thread.
-* **Notification History Center**:
-  - Access a dedicated notification list tab directly from the user profile screen.
-  - Supports marking alerts as read, swiping to delete individual alerts, and clearing the entire feed.
+> **Legacy Portal Continuity:** All original clinic portal capabilities — Auth (JWT + refresh token rotation), Patients, Doctors, Nurses, Appointments, Medical Records, Prescriptions, Real-time SignalR Chat (`ChatHub`), Push Notifications (`NotificationHub`), and CSV Reports — remain fully operational alongside the Hospital ERP modules.
 
 ---
 
-## 🛠️ Complete Feature Matrix
+## Technology Stack
 
-| Feature | Backend Support | Next.js Web | Flutter Mobile |
-| :--- | :---: | :---: | :---: |
-| **Real-time Chat & Hub** | ✅ | ✅ | ✅ |
-| **Push Notification Toasts** | ✅ | ✅ | ✅ |
-| **Notification Center** | ✅ | ❌ | ✅ |
-| **2-Step Booking Wizard** | ✅ | ❌ | ✅ |
-| **Stripe Payment Checkout** | ✅ | ✅ | ✅ (Simulated) |
-| **Hangfire Reminders** | ✅ | ✅ (Dashboard) | ❌ |
-| **Distributed Caching** | ✅ (Redis) | ✅ (Dashboard Stats) | ❌ |
-| **Medical Records (EHR)** | ✅ | ✅ | ✅ |
-| **Hardware-Encrypted Auth** | ❌ | ✅ (Cookie-safe) | ✅ (`SecureStorage`) |
-| **Prescription Refills** | ✅ | ✅ | ✅ |
+| Layer | Technologies |
+| :--- | :--- |
+| **Backend API** | `.NET 9`, ASP.NET Core, Entity Framework Core 9 (`Npgsql`), PostgreSQL 15, Redis (`StackExchange.Redis`), SignalR, Hangfire, AutoMapper, QuestPDF, `Stripe.net`, AES-256-GCM (`System.Security.Cryptography`) |
+| **Web Portal** | Next.js 16 (App Router & Turbopack), React 19, TypeScript 5, Tailwind CSS 4, Redux Toolkit, Axios, `@microsoft/signalr`, Lucide React, Framer Motion |
+| **Mobile App** | Flutter (Dart `^3.8.0`), Riverpod 2.5, GoRouter 14, Dio 5.4, `signalr_core`, `flutter_secure_storage`, GetIt, Freezed / Equatable |
+| **Testing & QA** | xUnit, `WebApplicationFactory`, NetArchTest, Vitest 3, React Testing Library, `jsdom`, `flutter_test`, GitHub Actions CI |
+| **Infrastructure** | Docker & Docker Compose, PostgreSQL 15 Alpine, Redis 7 Alpine, optional Orthanc DICOM PACS (`--profile pacs`) |
 
 ---
 
-## 🚀 Installation & Local Launch
+## Repository Structure
 
-### Option A: Complete Docker Deployment (All Services)
-Copy `.env.example` to `.env`, set your local passwords, JWT secret (min 32 chars), and Stripe keys, then launch all components:
-```bash
-cp .env.example .env
-docker compose up -d --build
+```text
+PatientManagementSystem/
+├── backend/                          # ASP.NET Core .NET 9 host, SignalR hubs, legacy API, Program.cs
+├── src/
+│   ├── BuildingBlocks/               # SharedKernel, Security (RBAC), Infrastructure (Outbox, AES-GCM, QuestPDF)
+│   └── Modules/                      # 17 isolated ERP modules (*.Contracts + *.Module + EF Migrations)
+│       ├── Identity/   Patients/   Audit/       Outpatient/   Clinical/   Pharmacy/
+│       ├── Laboratory/ Billing/    Ipd/         Emergency/    Radiology/  Fhir/
+│       └── Finance/    Insurance/  Procurement/ Assets/       Hr/
+├── tests/                            # ArchitectureTests, Phase1–Phase4Tests, E2ETests (HTTP + Postgres 15)
+├── PatientManagementSystem.Tests/    # Legacy service unit test suite (91 tests)
+├── web/                              # Next.js 16 ERP Web Portal + Vitest/RTL test suite
+├── mobile/                           # Flutter Clinical & Patient ERP Companion + unit/widget tests
+├── .github/workflows/ci.yml          # Automated CI for Backend, Web, and Mobile
+├── docker-compose.yml                # PostgreSQL, Redis, .NET 9 API, Next.js Web, optional Orthanc PACS
+└── .env.example                      # Safe configuration template (DB, JWT, AES-256-GCM key, Stripe, PACS)
 ```
-* **Next.js Portal**: `http://localhost:3000`
-* **API Health**: `http://localhost:5278/health`
-* **API Swagger Docs** (Development): `http://localhost:5278`
-* **Hangfire Dashboard**: `http://localhost:5278/hangfire`
 
 ---
 
-### Option B: Step-by-Step Developer Launch
+## Quick Start
 
-#### 1. Setup Backend Dependencies
-Start Database and Redis cache containers:
-```bash
-docker compose up -d db redis
-```
+### Option A — Full Docker Stack (Recommended)
 
-#### 2. Start ASP.NET Core API
-```bash
-cd backend
-dotnet run
-```
+1. Copy the environment template and configure your local values (`POSTGRES_PASSWORD`, `JWT_SECRET`, `FIELD_ENCRYPTION_KEY`, optional `STRIPE_*`):
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+2. Launch PostgreSQL, Redis, the `.NET 9` API, and the Next.js Web Portal:
+   ```powershell
+   docker compose up -d --build
+   ```
+   *(Optional)* Include the **Orthanc DICOM PACS** container for Radiology imaging workflows:
+   ```powershell
+   docker compose --profile pacs up -d --build
+   ```
+3. Access the running services:
+   - **Next.js ERP Web Portal:** `http://localhost:3000`
+   - **API Health Check:** `http://localhost:5278/health`
+   - **Swagger / OpenAPI (Development):** `http://localhost:5278`
+   - **Hangfire Dashboard (Admin JWT):** `http://localhost:5278/hangfire`
+   - **HL7 FHIR R4 Metadata:** `http://localhost:5278/fhir/r4/metadata`
 
-#### 3. Start Next.js Web Portal
-```bash
-cd web
-npm install
-npm run dev
-```
+### Option B — Local Developer Launch
 
-#### 4. Run Flutter Mobile App
-Ensure you have an active virtual emulator or connected physical testing device:
-```bash
-cd mobile
-flutter pub get
-flutter run
-```
+1. **Database & Redis:**
+   ```powershell
+   docker compose up -d db redis
+   ```
+2. **Backend (`.NET 9`):**
+   ```powershell
+   cd backend
+   dotnet run
+   ```
+3. **Web Frontend (`Next.js 16`):**
+   ```powershell
+   cd web
+   npm install
+   npm run dev
+   ```
+4. **Flutter Mobile App (`Android / iOS`):**
+   ```powershell
+   cd mobile
+   flutter pub get
+   flutter run
+   ```
+   - Android Emulator connects automatically to `http://10.0.2.2:5278/api`.
+   - For a physical device on your LAN, pass `--dart-define`:
+     ```powershell
+     flutter run --dart-define=API_BASE_URL=http://<YOUR_PC_LAN_IP>:5278/api
+     ```
+   - Build a local Android APK:
+     ```powershell
+     flutter build apk --debug
+     # or release:
+     flutter build apk --release
+     ```
+
+### Default Development Seed Account
+In `Development` mode (when no Admin exists yet), `SeedData` provisions an initial administrator (`SeedSettings:AdminEmail` / `SeedSettings:AdminPassword`):
+- **Email:** `admin@hospital.com`
+- **Password:** `Admin@123` *(override via `.env` / user-secrets before any non-local deployment)*
+
+---
+
+## Automated Testing & CI/CD
+
+All three stacks have automated test suites wired into [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (**160 automated tests**, `0` warnings, `0` errors):
+
+| Layer | Command | Coverage |
+| :--- | :--- | :--- |
+| **Backend (`.NET 9` — 7 Test Projects)** | `dotnet test PatientManagementSystem.sln --configuration Release --filter "Category!=Postgres"` | **119 tests:** 91 legacy service unit tests, 4 Modular Monolith architecture tests, 20 Phase 1–4 ERP integration tests, and 4 real ASP.NET Core HTTP E2E tests (including 24-endpoint mobile sync) |
+| **Backend Live PostgreSQL 15 Migrations** | `dotnet test tests/HospitalErp.E2ETests/HospitalErp.E2ETests.csproj --configuration Release --filter "Category=Postgres"` | Applies all 17 EF Core schema migrations against live PostgreSQL 15 (`TEST_POSTGRES_CONNECTION`) and executes round-trip assertions in CI |
+| **Web Portal (`Next.js 16` + Vitest + RTL)** | `cd web && npm test && npx tsc --noEmit && npm run lint && npm run build` | **19 tests** across 5 suites (API interceptors & `Idempotency-Key`, Redux `authSlice`/`erpSlice`, `ErpPrimitives`, RBAC `Sidebar`, `ErpCommandCenter`) + TypeScript, ESLint 9, and 32-route Turbopack production build |
+| **Mobile App (`Flutter`)** | `cd mobile && flutter analyze && flutter test` | **22 tests** across 3 suites (`core_test.dart`, `erp_sync_test.dart`, `erp_screens_test.dart`) verifying validators, 12-role routing, RBAC, wire-contract sync fixes, `ErpContextNotifier`, and full ERP screen widget tests |

@@ -41,7 +41,7 @@ jobs:
         run: dotnet test tests/HospitalErp.E2ETests/HospitalErp.E2ETests.csproj --configuration Release --no-build --filter "Category=Postgres" --verbosity normal
 
   web:
-    name: Next.js Web Typecheck, Lint & Build
+    name: Next.js Web Typecheck, Lint, Unit Tests & Build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -59,6 +59,8 @@ jobs:
         run: npx tsc --noEmit
       - name: ESLint
         run: npm run lint
+      - name: Unit & component tests (Vitest + RTL)
+        run: npm test
       - name: Production build
         run: npm run build
 
