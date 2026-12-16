@@ -115,6 +115,7 @@ export const Sidebar = () => {
   const dispatch = useAppDispatch();
   const { user } = useAppSelector((state) => state.auth);
   const { permissions } = useAppSelector((state) => state.erp);
+  const isDesktop = useAppSelector((state) => state.desktop?.isDesktop ?? false);
   const { theme, toggleTheme } = useTheme();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
@@ -128,7 +129,12 @@ export const Sidebar = () => {
   };
 
   return (
-    <div className="w-64 h-screen bg-white/75 dark:bg-slate-950/60 backdrop-blur-xl border-r border-secondary-200/40 dark:border-slate-900/50 flex flex-col p-4 fixed left-0 top-0 z-40 transition-all duration-300">
+    <div
+      className={cn(
+        'w-64 bg-white/75 dark:bg-slate-950/60 backdrop-blur-xl border-r border-secondary-200/40 dark:border-slate-900/50 flex flex-col p-4 fixed left-0 z-40 transition-all duration-300',
+        isDesktop ? 'top-10 h-[calc(100vh-2.5rem)]' : 'top-0 h-screen'
+      )}
+    >
       {/* Brand Section */}
       <div className="flex items-center space-x-3 mb-5 px-2 mt-2">
         <div className="p-2.5 bg-gradient-to-br from-primary-500 to-primary-700 rounded-xl shadow-md shadow-primary-500/10">

@@ -1,0 +1,27 @@
+{
+  "name": "patientcare-hospital-erp-desktop",
+  "version": "1.0.0",
+  "description": "PatientCare Enterprise Multi-Branch Hospital ERP Desktop Workstation (Electron + Next.js 16)",
+  "main": "dist/main.js",
+  "private": true,
+  "scripts": {
+    "build:electron": "tsc -p tsconfig.json",
+    "prepare:renderer": "node scripts/prepare-standalone.mjs",
+    "dev": "npm run build:electron && electron . --dev",
+    "start": "npm run build:electron && electron .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "pack:dir": "npm run build:electron && npm run prepare:renderer && electron-builder --dir --config electron-builder.yml",
+    "dist:win": "npm run build:electron && npm run prepare:renderer && electron-builder --win --config electron-builder.yml",
+    "dist:mac": "npm run build:electron && npm run prepare:renderer && electron-builder --mac --config electron-builder.yml",
+    "dist:linux": "npm run build:electron && npm run prepare:renderer && electron-builder --linux --config electron-builder.yml"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

@@ -14,6 +14,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { erpV1Api } from '@/core/api';
+import { blobToBase64, getDesktopBridge } from '@/core/desktop';
 import { useAppSelector } from '@/presentation/store/hooks';
 
 export function extractApiError(err: unknown, fallback = 'Operation failed. Please try again.'): string {
@@ -266,12 +267,18 @@ export function PdfActionButton({
     try {
       const res = await fetchPdf();
       const blob = new Blob([res.data], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      const desktop = getDesktopBridge();
+      if (desktop) {
+        const base64 = await blobToBase64(blob);
+        await desktop.printing.savePdf(fileName, base64);
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      }
     } finally {
       setBusy(false);
     }

@@ -7,6 +7,7 @@ import prescriptionReducer from './slices/prescriptionSlice';
 import billingReducer from './slices/billingSlice';
 import chatReducer from './slices/chatSlice';
 import erpReducer from './slices/erpSlice';
+import desktopReducer from './slices/desktopSlice';
 
 export const store = configureStore({
   reducer: {
@@ -18,6 +19,7 @@ export const store = configureStore({
     billing: billingReducer,
     chat: chatReducer,
     erp: erpReducer,
+    desktop: desktopReducer,
   },
 });
 

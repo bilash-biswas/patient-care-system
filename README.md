@@ -1,10 +1,11 @@
 # PatientCare — Enterprise Multi-Branch Hospital ERP Platform
 
-**PatientCare** is a full-stack, multi-branch **Hospital ERP & Healthcare Information Management System (HIMS)** built as a clean monorepo across three synchronized clients and a **17-module `.NET 9` Modular Monolith** backend:
+**PatientCare** is a full-stack, multi-branch **Hospital ERP & Healthcare Information Management System (HIMS)** built as a clean monorepo across four synchronized targets and a **17-module `.NET 9` Modular Monolith** backend:
 
 1. **ASP.NET Core `.NET 9` Modular Monolith Backend** ([`backend/`](./backend) & [`src/`](./src)) — **17 isolated ERP modules** (45 `.NET` projects), dedicated PostgreSQL schemas, Transactional Outbox event bus, 12-role granular RBAC, `X-Branch-Id` multi-tenancy, AES-256-GCM PII encryption, QuestPDF clinical/billing PDFs, Stripe webhooks, HL7 FHIR R4, Hangfire, Redis, and SignalR hubs.
 2. **Next.js 16 ERP Web Portal** ([`web/`](./web)) — **32 routes** including **15 full Hospital ERP workspaces**, a unified Hospital ERP Command Center, multi-branch top-bar switcher, permission-filtered navigation, real-time SignalR queue/notifications, and Vitest + React Testing Library automated tests.
-3. **Flutter Mobile Clinical & Patient ERP Companion** ([`mobile/`](./mobile)) — Cross-platform Android & iOS app with **10 Hospital ERP screens** (Hub + 9 clinical/patient ERP workspaces) alongside legacy portal features, 12-role routing, multi-branch `X-Branch-Id`, live SignalR `/hubs/queue`, idempotent FEFO dispensing & billing, hardware-backed secure storage, and 22 automated unit & screen widget tests.
+3. **Electron.js Hospital Desktop Workstation** ([`desktop/`](./desktop)) — Cross-platform Windows / macOS / Linux desktop app embedding the `web/` Next.js 16 standalone server with frameless `DesktopTitleBar`, runtime Hospital Server URL configuration + live `/health` probe, OS-encrypted `safeStorage` vault (DPAPI / Keychain), System Tray + native OS clinical alerts, direct/silent printing + native PDF save, `Ctrl+K` Command Palette, and HIPAA idle auto-lock screen.
+4. **Flutter Mobile Clinical & Patient ERP Companion** ([`mobile/`](./mobile)) — Cross-platform Android & iOS app with **10 Hospital ERP screens** (Hub + 9 clinical/patient ERP workspaces) alongside legacy portal features, 12-role routing, multi-branch `X-Branch-Id`, live SignalR `/hubs/queue`, idempotent FEFO dispensing & billing, hardware-backed secure storage, and 22 automated unit & screen widget tests.
 
 ---
 
@@ -13,6 +14,7 @@
 ```mermaid
 flowchart LR
     WEB["Next.js 16 ERP Web Portal\n(32 Routes · 15 ERP Workspaces)"] -->|"Bearer JWT + X-Branch-Id + Idempotency-Key"| API["ASP.NET Core .NET 9 Host\n(45 Projects · 17 Modules)"]
+    DSK["Electron Desktop Workstation\n(Embedded Next.js 16 · Tray · Print · Vault)"] -->|"Bearer JWT + X-Branch-Id + Idempotency-Key"| API
     MOB["Flutter Mobile ERP Companion\n(10 ERP Screens + Portal)"] -->|"Bearer JWT + X-Branch-Id + Idempotency-Key"| API
     WEB <-->|"SignalR /hubs/queue · /hubs/notifications · /hubs/chat"| API
     MOB <-->|"SignalR /hubs/queue · /hubs/notifications · /hubs/chat"| API
@@ -61,6 +63,7 @@ flowchart LR
 | :--- | :--- |
 | **Backend API** | `.NET 9`, ASP.NET Core, Entity Framework Core 9 (`Npgsql`), PostgreSQL 15, Redis (`StackExchange.Redis`), SignalR, Hangfire, AutoMapper, QuestPDF, `Stripe.net`, AES-256-GCM (`System.Security.Cryptography`) |
 | **Web Portal** | Next.js 16 (App Router & Turbopack), React 19, TypeScript 5, Tailwind CSS 4, Redux Toolkit, Axios, `@microsoft/signalr`, Lucide React, Framer Motion |
+| **Desktop App** | Electron 35, TypeScript 5, `electron-builder` (NSIS / Portable / DMG / AppImage), OS `safeStorage` (DPAPI / Keychain), System Tray, Native Printing, embedded Next.js 16 standalone server |
 | **Mobile App** | Flutter (Dart `^3.8.0`), Riverpod 2.5, GoRouter 14, Dio 5.4, `signalr_core`, `flutter_secure_storage`, GetIt, Freezed / Equatable |
 | **Testing & QA** | xUnit, `WebApplicationFactory`, NetArchTest, Vitest 3, React Testing Library, `jsdom`, `flutter_test`, GitHub Actions CI |
 | **Infrastructure** | Docker & Docker Compose, PostgreSQL 15 Alpine, Redis 7 Alpine, optional Orthanc DICOM PACS (`--profile pacs`) |
@@ -80,7 +83,8 @@ PatientManagementSystem/
 │       └── Finance/    Insurance/  Procurement/ Assets/       Hr/
 ├── tests/                            # ArchitectureTests, Phase1–Phase4Tests, E2ETests (HTTP + Postgres 15)
 ├── PatientManagementSystem.Tests/    # Legacy service unit test suite (91 tests)
-├── web/                              # Next.js 16 ERP Web Portal + Vitest/RTL test suite
+├── web/                              # Next.js 16 ERP Web Portal + Desktop Workstation components + Vitest/RTL
+├── desktop/                          # Electron 35 TypeScript Desktop Shell, IPC preload, tray, standalone packager
 ├── mobile/                           # Flutter Clinical & Patient ERP Companion + unit/widget tests
 ├── .github/workflows/ci.yml          # Automated CI for Backend, Web, and Mobile
 ├── docker-compose.yml                # PostgreSQL, Redis, .NET 9 API, Next.js Web, optional Orthanc PACS
@@ -129,7 +133,20 @@ PatientManagementSystem/
    npm install
    npm run dev
    ```
-4. **Flutter Mobile App (`Android / iOS`):**
+4. **Electron Desktop Workstation (`Windows / macOS / Linux`):**
+   - **Development mode** (starts against running `web` on `http://localhost:3000`):
+     ```powershell
+     cd desktop
+     npm install
+     npm run dev
+     ```
+   - **Package Windows `.exe` installer & portable build** (bundles `web/.next/standalone` automatically):
+     ```powershell
+     cd desktop
+     npm run dist:win
+     ```
+     Outputs `desktop/release/PatientCare Hospital ERP Setup 1.0.0.exe` and portable `PatientCare Hospital ERP 1.0.0.exe`.
+5. **Flutter Mobile App (`Android / iOS`):**
    ```powershell
    cd mobile
    flutter pub get
@@ -156,11 +173,12 @@ In `Development` mode (when no Admin exists yet), `SeedData` provisions an initi
 
 ## Automated Testing & CI/CD
 
-All three stacks have automated test suites wired into [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (**160 automated tests**, `0` warnings, `0` errors):
+All four targets have automated test suites wired into [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (**170 automated tests**, `0` warnings, `0` errors):
 
 | Layer | Command | Coverage |
 | :--- | :--- | :--- |
 | **Backend (`.NET 9` — 7 Test Projects)** | `dotnet test PatientManagementSystem.sln --configuration Release --filter "Category!=Postgres"` | **119 tests:** 91 legacy service unit tests, 4 Modular Monolith architecture tests, 20 Phase 1–4 ERP integration tests, and 4 real ASP.NET Core HTTP E2E tests (including 24-endpoint mobile sync) |
 | **Backend Live PostgreSQL 15 Migrations** | `dotnet test tests/HospitalErp.E2ETests/HospitalErp.E2ETests.csproj --configuration Release --filter "Category=Postgres"` | Applies all 17 EF Core schema migrations against live PostgreSQL 15 (`TEST_POSTGRES_CONNECTION`) and executes round-trip assertions in CI |
-| **Web Portal (`Next.js 16` + Vitest + RTL)** | `cd web && npm test && npx tsc --noEmit && npm run lint && npm run build` | **19 tests** across 5 suites (API interceptors & `Idempotency-Key`, Redux `authSlice`/`erpSlice`, `ErpPrimitives`, RBAC `Sidebar`, `ErpCommandCenter`) + TypeScript, ESLint 9, and 32-route Turbopack production build |
+| **Web Portal (`Next.js 16` + Vitest + RTL)** | `cd web && npm test && npx tsc --noEmit && npm run lint && npm run build` | **23 tests** across 6 suites (API interceptors & `Idempotency-Key`, Redux `authSlice`/`erpSlice`, `ErpPrimitives`, RBAC `Sidebar`, `ErpCommandCenter`, and Desktop Workstation components) + TypeScript, ESLint 9, and 32-route Turbopack production build |
+| **Desktop Shell (`Electron 35` + Vitest)** | `cd desktop && npm run typecheck && npm test && npm run build:electron` | **6 tests** across 2 suites (`config-store.test.ts`, `next-server.test.ts`) verifying server URL validation, encrypted `safeStorage` secrets, ephemeral port allocation, and standalone server resolution |
 | **Mobile App (`Flutter`)** | `cd mobile && flutter analyze && flutter test` | **22 tests** across 3 suites (`core_test.dart`, `erp_sync_test.dart`, `erp_screens_test.dart`) verifying validators, 12-role routing, RBAC, wire-contract sync fixes, `ErpContextNotifier`, and full ERP screen widget tests |

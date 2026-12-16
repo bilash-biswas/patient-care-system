@@ -1,0 +1,40 @@
+appId: com.patientcare.hospitalerp.desktop
+productName: PatientCare Hospital ERP
+copyright: Copyright © 2026 PatientCare Health Network
+directories:
+  output: release
+  buildResources: assets
+files:
+  - dist/**/*
+  - package.json
+extraResources:
+  - from: staged-renderer
+    to: renderer
+    filter:
+      - "**/*"
+  - from: assets/icon.png
+    to: icon.png
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  icon: assets/icon.png
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+mac:
+  category: public.app-category.medical
+  target:
+    - dmg
+  icon: assets/icon.png
+linux:
+  category: Office
+  target:
+    - AppImage
+  icon: assets/icon.png

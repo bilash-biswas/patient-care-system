@@ -1,10 +1,8 @@
 import axios from 'axios';
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5278/api';
-const API_ORIGIN = API_BASE_URL.replace(/\/api\/?$/i, '');
+import { getRuntimeApiBaseUrl, getRuntimeApiOrigin } from '@/core/desktop';
 
 const api = axios.create({
-  baseURL: API_BASE_URL,
+  baseURL: getRuntimeApiBaseUrl(),
   headers: {
     'Content-Type': 'application/json',
   },
@@ -14,6 +12,7 @@ const api = axios.create({
 api.interceptors.request.use(
   (config) => {
     if (typeof window !== 'undefined') {
+      config.baseURL = getRuntimeApiBaseUrl();
       const token = localStorage.getItem('token');
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
@@ -65,7 +64,7 @@ api.interceptors.response.use(
         isRefreshing = true;
 
         try {
-          const refreshRes = await axios.post(`${API_BASE_URL}/Auth/refresh-token`, {
+          const refreshRes = await axios.post(`${getRuntimeApiBaseUrl()}/Auth/refresh-token`, {
             token: currentToken,
             refreshToken: currentRefresh,
           });
@@ -126,7 +125,7 @@ export const appointmentApi = {
     headers: { 'Content-Type': 'application/json' }
   }),
   delete: (id: string) => api.delete(`/Appointments/${id}`),
-  getCalendarUrl: (id: string) => `${API_BASE_URL}/Appointments/${id}/calendar`,
+  getCalendarUrl: (id: string) => `${getRuntimeApiBaseUrl()}/Appointments/${id}/calendar`,
 };
 
 export const billingApi = {
@@ -344,9 +343,9 @@ export const erpV1Api = {
     api.get(`/v1/radiology/orders/${orderId}/report.pdf`, { responseType: 'blob' }),
 
   // Phase 3 — HL7 FHIR R4 Interoperability
-  getFhirMetadata: () => api.get(`${API_ORIGIN}/fhir/r4/metadata`),
+  getFhirMetadata: () => api.get(`${getRuntimeApiOrigin()}/fhir/r4/metadata`),
   getFhirPatientEverything: (patientId: string) =>
-    api.get(`${API_ORIGIN}/fhir/r4/Patient/${patientId}/$everything`, { headers: { Accept: 'application/fhir+json' } }),
+    api.get(`${getRuntimeApiOrigin()}/fhir/r4/Patient/${patientId}/$everything`, { headers: { Accept: 'application/fhir+json' } }),
 
   // Phase 4 — Finance Double-Entry General Ledger
   getGlAccounts: (accountType?: string) => api.get('/v1/finance/accounts', { params: { accountType } }),

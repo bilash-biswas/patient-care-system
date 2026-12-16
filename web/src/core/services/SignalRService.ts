@@ -1,4 +1,5 @@
 import * as signalR from '@microsoft/signalr';
+import { getDesktopBridge, getRuntimeApiOrigin } from '@/core/desktop';
 import { store } from '@/presentation/store';
 import { addMessage, addNotification, setOnlineStatus } from '@/presentation/store/slices/chatSlice';
 
@@ -6,22 +7,25 @@ class SignalRService {
   private notificationConnection: signalR.HubConnection | null = null;
   private chatConnection: signalR.HubConnection | null = null;
   private queueConnection: signalR.HubConnection | null = null;
-  private baseUrl = (
-    process.env.NEXT_PUBLIC_HUB_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    'http://localhost:5278'
-  ).replace(/\/api\/?$/i, '');
+
+  private getHubOrigin(): string {
+    if (process.env.NEXT_PUBLIC_HUB_URL) {
+      return process.env.NEXT_PUBLIC_HUB_URL.replace(/\/api\/?$/i, '');
+    }
+    return getRuntimeApiOrigin();
+  }
 
   async startConnections(token: string) {
+    const hubOrigin = this.getHubOrigin();
     this.notificationConnection = new signalR.HubConnectionBuilder()
-      .withUrl(`${this.baseUrl}/hubs/notifications`, {
+      .withUrl(`${hubOrigin}/hubs/notifications`, {
         accessTokenFactory: () => token
       })
       .withAutomaticReconnect()
       .build();
 
     this.chatConnection = new signalR.HubConnectionBuilder()
-      .withUrl(`${this.baseUrl}/hubs/chat`, {
+      .withUrl(`${hubOrigin}/hubs/chat`, {
         accessTokenFactory: () => token
       })
       .withAutomaticReconnect()
@@ -29,10 +33,12 @@ class SignalRService {
 
     this.notificationConnection.on('ReceiveNotification', (message: string) => {
       store.dispatch(addNotification(message));
+      void getDesktopBridge()?.notifications.show('PatientCare Hospital ERP', message);
     });
 
     this.notificationConnection.on('ReceiveBroadcast', (message: string) => {
       store.dispatch(addNotification(message));
+      void getDesktopBridge()?.notifications.show('Hospital Clinical Broadcast', message);
     });
 
     this.chatConnection.on('ReceiveMessage', (message: any) => {
@@ -71,8 +77,9 @@ class SignalRService {
       await this.queueConnection.stop();
     }
 
+    const hubOrigin = this.getHubOrigin();
     this.queueConnection = new signalR.HubConnectionBuilder()
-      .withUrl(`${this.baseUrl}/hubs/queue`, {
+      .withUrl(`${hubOrigin}/hubs/queue`, {
         accessTokenFactory: () => token
       })
       .withAutomaticReconnect()

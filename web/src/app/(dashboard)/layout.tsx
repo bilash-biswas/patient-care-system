@@ -9,6 +9,7 @@ import { Bell, Search, MessageSquare, Calendar, Info, CheckCheck, Trash2, Buildi
 import { NotificationToast } from '@/presentation/components/common/NotificationToast';
 import { markAsRead, markAllAsRead, clearNotifications } from '@/presentation/store/slices/chatSlice';
 import { loadErpContext, setActiveBranchId } from '@/presentation/store/slices/erpSlice';
+import { setCommandPaletteOpen } from '@/presentation/store/slices/desktopSlice';
 
 export default function DashboardLayout({
   children,
@@ -21,6 +22,7 @@ export default function DashboardLayout({
   const { isAuthenticated, user } = useAppSelector((state) => state.auth);
   const { notifications } = useAppSelector((state) => state.chat);
   const { branches, activeBranchId } = useAppSelector((state) => state.erp);
+  const isDesktop = useAppSelector((state) => state.desktop?.isDesktop ?? false);
   const [mounted, setMounted] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const unreadCount = notifications.filter((n) => !n.isRead).length;
@@ -97,7 +99,7 @@ export default function DashboardLayout({
       
       <div className="flex-1 ml-64 flex flex-col min-h-screen">
         {/* Minimal TopBar */}
-        <header className="h-20 border-b border-secondary-200/30 dark:border-slate-900/50 px-8 flex items-center justify-between sticky top-0 z-30 bg-white/70 dark:bg-slate-950/70 backdrop-blur-md transition-all duration-300">
+        <header className={`h-20 border-b border-secondary-200/30 dark:border-slate-900/50 px-8 flex items-center justify-between sticky ${isDesktop ? 'top-10' : 'top-0'} z-30 bg-white/70 dark:bg-slate-950/70 backdrop-blur-md transition-all duration-300`}>
           <div className="flex items-center space-x-4">
             <h1 className="text-2xl font-black text-secondary-900 dark:text-white tracking-tight">
               {getPageTitle()}
@@ -123,14 +125,17 @@ export default function DashboardLayout({
               </div>
             )}
 
-            <div className="relative hidden md:block group">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-secondary-400 group-focus-within:text-primary-500 transition-colors" />
-              <input 
-                type="text" 
-                placeholder="Search anything..." 
-                className="input-field !pl-9 py-2 text-xs w-64 bg-secondary-50/50 dark:bg-slate-900/50 border-secondary-200/50 dark:border-slate-800/60 focus:w-80 shadow-inner"
-              />
-            </div>
+            <button
+              type="button"
+              onClick={() => dispatch(setCommandPaletteOpen(true))}
+              className="hidden md:flex items-center gap-2 px-3 py-2 text-xs w-64 rounded-xl bg-secondary-50/50 dark:bg-slate-900/50 border border-secondary-200/50 dark:border-slate-800/60 text-secondary-400 hover:border-primary-400 transition-colors cursor-pointer"
+            >
+              <Search className="w-4 h-4 shrink-0" />
+              <span className="flex-1 text-left truncate">Search ERP or MPI...</span>
+              <kbd className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-secondary-200/60 dark:bg-slate-800 text-secondary-500">
+                Ctrl+K
+              </kbd>
+            </button>
             
             <div className="relative">
               <button 

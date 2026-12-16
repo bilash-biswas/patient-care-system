@@ -19,6 +19,7 @@ export const metadata: Metadata = {
 };
 
 import { ThemeProvider } from "@/presentation/components/ThemeProvider";
+import { DesktopWorkstationShell } from "@/presentation/components/desktop/DesktopWorkstationShell";
 
 export default function RootLayout({
   children,
@@ -33,7 +34,9 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col">
         <StoreProvider>
           <ThemeProvider>
-            {children}
+            <DesktopWorkstationShell>
+              {children}
+            </DesktopWorkstationShell>
           </ThemeProvider>
         </StoreProvider>
       </body>
