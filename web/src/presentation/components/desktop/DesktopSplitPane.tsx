@@ -1,11 +1,17 @@
 'use client';
 
-import React from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Columns2, ExternalLink, Maximize2, X } from 'lucide-react';
 import { getDesktopBridge } from '@/core/desktop';
 import { useAppDispatch, useAppSelector } from '@/presentation/store/hooks';
 import { setSplitPaneRoute } from '@/presentation/store/slices/desktopSlice';
+import {
+  applyThemeToDocument,
+  THEME_MESSAGE_TYPE,
+  useOptionalTheme,
+  type Theme,
+} from '@/presentation/components/ThemeProvider';
 
 const SPLIT_PANE_OPTIONS = [
   { route: '/erp/emergency', label: 'Emergency (ER) ESI 1-5' },
@@ -25,6 +31,35 @@ export function DesktopSplitPane({ children }: { children: React.ReactNode }) {
   const dispatch = useAppDispatch();
   const splitPaneRoute = useAppSelector((s) => s.desktop?.splitPaneRoute ?? null);
   const isDesktop = useAppSelector((s) => s.desktop?.isDesktop ?? false);
+  const themeCtx = useOptionalTheme();
+  const activeTheme: Theme = themeCtx?.theme ?? 'light';
+  const isThemeReady = themeCtx?.isThemeReady ?? true;
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  const syncIframeTheme = useCallback((nextTheme: Theme) => {
+    const frame = iframeRef.current;
+    if (!frame) return;
+    try {
+      if (frame.contentDocument?.documentElement) {
+        applyThemeToDocument(frame.contentDocument, nextTheme);
+      }
+    } catch {
+      // ignore if cross-origin
+    }
+    try {
+      frame.contentWindow?.postMessage(
+        { type: THEME_MESSAGE_TYPE, theme: nextTheme },
+        window.location.origin
+      );
+    } catch {
+      // ignore if window not ready
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!splitPaneRoute || !isThemeReady) return;
+    syncIframeTheme(activeTheme);
+  }, [activeTheme, isThemeReady, splitPaneRoute, syncIframeTheme]);
 
   if (!splitPaneRoute) {
     return <>{children}</>;
@@ -101,9 +136,11 @@ export function DesktopSplitPane({ children }: { children: React.ReactNode }) {
         </div>
 
         <iframe
+          ref={iframeRef}
           title={`Split View — ${currentOption.label}`}
           src={embedSrc}
-          className="w-full flex-1 border-0 bg-[var(--background)]"
+          onLoad={() => syncIframeTheme(activeTheme)}
+          className="w-full flex-1 border-0 bg-slate-50 dark:bg-slate-950"
         />
       </aside>
     </div>

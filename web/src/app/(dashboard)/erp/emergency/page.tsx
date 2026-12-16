@@ -205,7 +205,7 @@ export default function EmergencyErPage() {
 
       {banner && <InlineBanner tone={banner.tone} message={banner.message} onDismiss={() => setBanner(null)} />}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 mb-6">
         <KpiCard label="ESI-1 Resuscitation" value={board?.esi1Count ?? 0} sublabel="Immediate life-saving" icon={AlertOctagon} tone="red" />
         <KpiCard label="ESI-2 Emergent" value={board?.esi2Count ?? 0} sublabel="High-risk acuity" icon={Activity} tone="amber" />
         <KpiCard label="Untriaged Arrivals" value={board?.untriagedCount ?? 0} sublabel="Awaiting triage nurse" icon={Ambulance} tone="purple" />
@@ -235,8 +235,8 @@ export default function EmergencyErPage() {
                   </span>
                 )}
               </div>
-              <p className="text-sm font-bold mt-1">{v.chiefComplaint}</p>
-              <p className="text-xs text-secondary-500 mt-0.5">
+              <p className="text-sm font-bold text-secondary-900 dark:text-slate-100 mt-1">{v.chiefComplaint}</p>
+              <p className="text-xs text-secondary-500 dark:text-slate-400 mt-0.5">
                 {v.arrivalMode} · Bay: {v.assignedBay || 'Waiting'} · Wait: {v.waitMinutes} min
               </p>
             </div>

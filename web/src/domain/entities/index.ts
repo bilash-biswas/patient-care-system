@@ -27,8 +27,10 @@ export interface Patient {
   userId?: string;
   firstName: string;
   lastName: string;
+  fullName?: string;
   gender: string;
   dateOfBirth: string;
+  age?: number;
   bloodGroup: string;
   address: string;
   emergencyContactName?: string;

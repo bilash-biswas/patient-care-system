@@ -12,7 +12,7 @@ const staticSrc = path.join(webRoot, '.next', 'static');
 const publicSrc = path.join(webRoot, 'public');
 const stagedDir = path.join(desktopRoot, 'staged-renderer');
 
-if (!fs.existsSync(standaloneSrc) || process.argv.includes('--rebuild')) {
+if (!fs.existsSync(standaloneSrc) || !process.argv.includes('--skip-build')) {
   console.log('[prepare-standalone] Building Next.js standalone renderer in ../web ...');
   execSync('npm run build', { cwd: webRoot, stdio: 'inherit' });
 }

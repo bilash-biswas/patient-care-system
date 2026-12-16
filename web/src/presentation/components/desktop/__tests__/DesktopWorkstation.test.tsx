@@ -1,7 +1,7 @@
 import React from 'react';
 import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import authReducer from '@/presentation/store/slices/authSlice';
@@ -9,10 +9,13 @@ import erpReducer from '@/presentation/store/slices/erpSlice';
 import desktopReducer, {
   setCommandPaletteOpen,
   setServerSettingsOpen,
+  setSplitPaneRoute,
   setWorkstationLocked,
 } from '@/presentation/store/slices/desktopSlice';
 import { authApi, erpV1Api } from '@/core/api';
 import type { PatientCareDesktopApi } from '@/core/desktop';
+import { ThemeProvider, useTheme, THEME_MESSAGE_TYPE } from '@/presentation/components/ThemeProvider';
+import { DesktopSplitPane } from '@/presentation/components/desktop/DesktopSplitPane';
 import { DesktopTitleBar } from '@/presentation/components/desktop/DesktopTitleBar';
 import { DesktopTabStrip } from '@/presentation/components/desktop/DesktopTabStrip';
 import { ServerSettingsModal } from '@/presentation/components/desktop/ServerSettingsModal';
@@ -339,6 +342,81 @@ describe('Desktop Workstation React Components', () => {
 
     await waitFor(() => {
       expect(store.getState().desktop.isWorkstationLocked).toBe(false);
+    });
+  });
+
+  it('synchronizes dark mode changes live into the DesktopSplitPane iframe and via storage/message events', async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem('theme', 'light');
+    document.documentElement.setAttribute('data-theme', 'light');
+    document.documentElement.classList.remove('dark');
+
+    const store = makeDesktopStore({ isDesktop: true });
+    store.dispatch(setSplitPaneRoute('/erp/emergency'));
+
+    function ThemeToggleHarness() {
+      const { theme, toggleTheme } = useTheme();
+      return (
+        <div>
+          <button type="button" onClick={toggleTheme}>
+            Toggle Theme ({theme})
+          </button>
+          <DesktopSplitPane>
+            <div>Primary Pane</div>
+          </DesktopSplitPane>
+        </div>
+      );
+    }
+
+    render(
+      <Provider store={store}>
+        <ThemeProvider>
+          <ThemeToggleHarness />
+        </ThemeProvider>
+      </Provider>
+    );
+
+    const iframe = screen.getByTitle(/Split View — Emergency/i) as HTMLIFrameElement;
+    const mockIframeDoc = document.implementation.createHTMLDocument('Split Pane');
+    const postMessageSpy = vi.fn();
+    Object.defineProperty(iframe, 'contentDocument', { value: mockIframeDoc, configurable: true });
+    Object.defineProperty(iframe, 'contentWindow', {
+      value: { postMessage: postMessageSpy },
+      configurable: true,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Toggle Theme \(light\)/i })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /Toggle Theme \(light\)/i }));
+
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+      expect(document.documentElement.classList.contains('dark')).toBe(true);
+      expect(mockIframeDoc.documentElement.getAttribute('data-theme')).toBe('dark');
+      expect(mockIframeDoc.documentElement.classList.contains('dark')).toBe(true);
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        { type: THEME_MESSAGE_TYPE, theme: 'dark' },
+        window.location.origin
+      );
+    });
+
+    // Simulate cross-window postMessage switching back to light mode
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: window.location.origin,
+          data: { type: THEME_MESSAGE_TYPE, theme: 'light' },
+        })
+      );
+    });
+
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+      expect(document.documentElement.classList.contains('dark')).toBe(false);
+      expect(mockIframeDoc.documentElement.getAttribute('data-theme')).toBe('light');
+      expect(mockIframeDoc.documentElement.classList.contains('dark')).toBe(false);
     });
   });
 });

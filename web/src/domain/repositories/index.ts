@@ -1,7 +1,15 @@
 import { Patient, Appointment, MedicalRecord } from '../entities';
 
+export interface PaginatedPatientsResult {
+  data: Patient[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
 export interface IPatientRepository {
-  getPatients(search?: string, page?: number, pageSize?: number): Promise<{ data: Patient[]; totalCount: number }>;
+  getPatients(search?: string, page?: number, pageSize?: number): Promise<PaginatedPatientsResult>;
   getPatientById(id: string): Promise<Patient>;
   createPatient(patient: Partial<Patient>): Promise<Patient>;
   updatePatient(id: string, patient: Partial<Patient>): Promise<Patient>;
